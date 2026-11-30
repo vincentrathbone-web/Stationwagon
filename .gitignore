@@ -48,9 +48,8 @@ setup/dist/
 wordpress/stationwagon/app.zip
 wordpress/stationwagon/app.version
 
+# real server names and paths: this repository is public
+*.local.md
+
 # local Claude Code settings (permission rules for this PC)
 .claude/settings.local.json
-
-# downloaded fonts and packages for the brand scripts (only their outlines are kept)
-tools/brandkit/fonts/
-tools/brandkit/.edge-profile/

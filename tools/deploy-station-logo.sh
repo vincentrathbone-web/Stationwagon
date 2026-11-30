@@ -4,7 +4,7 @@
 # which deploys never touch.
 #   bash tools/deploy-station-logo.sh <ssh-host> <station folder> <logo file> [owner]
 # Examples (HestiaCP, signing in as root, so the folder's owner is given):
-#   bash tools/deploy-station-logo.sh <server> /home/<gansbaai-old-user>/web/gbcr.controll.co.za/public_html/radio stations/gansbaai/brand/svg/gbcr-logo-horizontal.svg <gansbaai-old-user>
+#   bash tools/deploy-station-logo.sh <server> /home/<gansbaai-user>/web/gansbaairadio.co.za/public_html/radio "../Gansbaai Radio/brand/svg/gbcr-logo-horizontal.svg" <gansbaai-user>
 #   bash tools/deploy-station-logo.sh <server> /home/<wordwave-user>/web/wordwave.co.za/public_html/radio stations/wordwave/brand/wordwave-logo-horizontal.svg <wordwave-user>
 # On Laragon, copy the file to app/storage/brand/logo.svg instead.
 set -euo pipefail

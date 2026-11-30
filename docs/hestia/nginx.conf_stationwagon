@@ -9,7 +9,7 @@ location ^~ /radio/storage/ {
 	location ~* ^/radio/storage/(originals|diag|sessions|cache|geo)(/|$) { return 403; }
 	location ~* "^/radio/storage/(.+/)?([^/]+\.mp3|(cover|art)-[0-9a-f]{12}\.(jpg|png)|slide-[0-9a-f]{12}\.jpg)$" {
 		try_files  $uri @fallback;
-		root       /home/WORDWAVE_USER/web/wordwave.co.za/public_html;
+		root       /home/USER/web/DOMAIN/public_html;
 		# songs, pieces and pictures never change at the same address
 		expires    off;
 		add_header Cache-Control "public, max-age=31536000, immutable";

@@ -187,7 +187,7 @@ details.built summary:hover{background:var(--ground)}
    Feature states: done, progress (building now), waiting (on the user), next (in the current
    version, not started), later (a later version). "v" is the version a feature belongs to. */
 const MAP = {
-  updated: "26 Nov",
+  updated: "1 Dec",
   commits: 111,
   version: "0.9.23-dev",
   foundation: "Plan, proof of concept and Core & manager (v0.1) done 19–20 Oct",
@@ -206,7 +206,7 @@ const MAP = {
     { v: "v1.5", name: "Stream selector in the bar", when: "live 12 Nov" },
     { v: "v1.6", name: "Compact libraries", when: "live 12 Nov" },
     { v: "v1.7", name: "Ads and jingles like the music library", when: "live 12 Nov" },
-    { v: "v1.8", name: "Gansbaai Community Radio", when: "up 13 Nov, needs your details" },
+    { v: "v1.8", name: "Gansbaai Community Radio", when: "own domain 1 Dec, needs your details" },
     { v: "v1.9", name: "Gansbaai branding", when: "live 13 Nov" },
     { v: "v1.10", name: "Gansbaai Android app", when: "planned" },
     { v: "v1.11", name: "Many stations in the studio apps", when: "live 25 Nov, apps built" },
@@ -299,7 +299,9 @@ const MAP = {
     { name: "Gansbaai Community Radio", blurb: "A second station: its own site, installation, stream, branding and app.", features: [
       { text: "A site and a hosting account for the station", v: "v1.8", state: "done" },
       { text: "Its own Stationwagon installation and stream", v: "v1.8", state: "done" },
-      { text: "Line-up, privacy details, staff and first music", v: "v1.8", state: "waiting" },
+      { text: "Line-up, privacy details and staff", v: "v1.8", state: "waiting" },
+      { text: "Own domain gansbaairadio.co.za, with email", note: "the old address redirects", v: "v1.8", state: "done" },
+      { text: "The website, theme and brand in their own private repository", v: "v1.8", state: "done" },
       { text: "Go live: tests, backups, the website's player", v: "v1.8", state: "done" },
       { text: "Branding package: logo, icons, favicon, colours", v: "v1.9", state: "done" },
       { text: "Home page hero video: slow-motion sea clips", v: "v1.9", state: "done" },
@@ -355,11 +357,12 @@ const MAP = {
   next: {
     title: "Next: finish the output strip's waveform files, then the phone tests and the Android release",
     text: "The output strip's waveform files are live on WordWave and Gansbaai, and no song is downloaded twice any more. Not finished: on a device whose sound runs at 48 kHz the strip's line can sit up to about 1 dB under the sound (a choice of fix comes to you next), then the live tests again with this PC's memory free, and the commit. Windows 0.6.10 is released; Android 0.7.7 waits for the phone.",
-    order: ["Finish the strip's waveform files (the 48 kHz fix, live tests, commit)","v1.11 Android phone tests and the Android release","v1.8 Gansbaai: your line-up, contact details, privacy email and music","v1.10 Gansbaai Android app","v1.12 Stream quality (needs a decision)"]
+    order: ["Finish the strip's waveform files (the 48 kHz fix, live tests, commit)","v1.11 Android phone tests and the Android release","v1.8 Gansbaai: your line-up, contact details and privacy email","v1.10 Gansbaai Android app","v1.12 Stream quality (needs a decision)"]
   },
   call: null,
   feedTitle: "Recent changes",
   feed: [
+    { what: "Gansbaai has its own domain", to: "The station is at gansbaairadio.co.za with working email; contact messages go to your mailbox there, and the old address sends visitors on. Its website, theme and brand files now have their own private repository. Add the new address in the studio apps", at: "1 Dec" },
     { what: "Crossfades into and out of ads and jingles", to: "Ads and jingles now have their own crossfade going in and coming out (1.5 s each by default), and the song before one plays on to it instead of stopping early; in the working copy, not live yet", at: "30 Nov" },
     { what: "The output strip no longer downloads a song twice", to: "The moving waveform in the listeners' player now draws the coming songs from a small file per song (about 24 KB for 4 minutes) instead of reading the song again, which sometimes downloaded it a second time. In a crossfade the line adds the two songs the way sound does. The server makes these files for every song; a station that can't, has the Music library page make them while it is open. Live on both stations", at: "26 Nov" },
     { what: "The studio opens on the stream you used last", to: "On a station with more than one stream, pick one with the switch at the top of the studio, and next time the studio (in the apps too, or a bookmark) opens there; a stream that is gone or no longer yours falls back to the main one. The apps also show each saved station's real name (in the next app releases); live 25 Nov", at: "25 Nov" },

@@ -1,5 +1,8 @@
 # Stationwagon: notes for agent sessions
 
+- **This repository is public.** Never write server names, account or database names, server paths, admin
+  sign-ins or personal email addresses into a tracked file: use the `<…>` placeholders. The real values are in
+  `OPERATIONS.local.md` (gitignored).
 - **Read `HANDOVER.md` first.** It has the current status, the decisions so far, the open issues
   and the dev environment (Laragon on port 8080, the PHP path, the phone-over-USB setup).
 - **After every round of code changes, update `HANDOVER.md`** (status, decisions, scope changes,
