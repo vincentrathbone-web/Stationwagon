@@ -13,6 +13,11 @@
     FADE_S: 0.02,          // fade in and out so the cut edges don't click
     KBPS: 192,
     OUTRO_S: 60,           // seconds at the end measured for silence detection
+    // A song that stops dead (a download cut short): when its last ABRUPT_S still peaks at ABRUPT_DB or louder (the
+    // song's own level, before levelling), it fades out over its last END_FADE_S instead (the user, 2026-11-30)
+    ABRUPT_S: 0.3,
+    ABRUPT_DB: -25,
+    END_FADE_S: 2,
   };
 
   // ---- K-weighting filters at any sample rate (as in libebur128) --------------------------
@@ -109,10 +114,13 @@
     const gainDb = level ? Math.min(target - before, P.PEAK_CEILING_DB - peak, P.MAX_GAIN_DB) : 0;
     const g = Math.pow(10, gainDb / 20), len = b - a, fade = Math.min(Math.round(P.FADE_S * rate), Math.floor(len / 2));
     const src = channels.length === 1 ? [channels[0], channels[0]] : channels.slice(0, 2);
+    const endFade = abruptEnd(channels, rate, a, b) ? Math.min(Math.round(P.END_FADE_S * rate), Math.floor(len / 2)) : 0;
     const out = src.map((x) => {
       const y = new Float32Array(len);
       for (let i = 0; i < len; i++) y[i] = x[a + i] * g;
       for (let i = 0; i < fade; i++) { const w = 0.5 - 0.5 * Math.cos(Math.PI * i / fade); y[i] *= w; y[len - 1 - i] *= w; }
+      // a song that stops dead fades out over its last END_FADE_S (a smooth S-curve down to silence)
+      for (let i = 0; i < endFade; i++) { const w = 0.5 - 0.5 * Math.cos(Math.PI * i / endFade); y[len - 1 - i] *= w; }
       return y;
     });
     return {
@@ -121,9 +129,16 @@
         lufs_before: round(before, 2), lufs: round(before + gainDb, 2), gain_db: round(gainDb, 2),
         peak_db: round(peak + gainDb, 2), trimmed_start_s: round(a / rate, 3), trimmed_end_s: round((channels[0].length - b) / rate, 3),
         seconds: round(len / rate, 3), levelled: level, target: level ? target : null, capped: level && gainDb < target - before - 0.01,
+        end_fade_s: round(endFade / rate, 3), // 0, or the fade added because the song stopped dead
         outro: outro(out, rate),
       },
     };
+  }
+
+  /** Does the sound from a to b stop dead: its last ABRUPT_S still peaking at ABRUPT_DB or louder? */
+  function abruptEnd(channels, rate, a, b) {
+    const from = Math.max(a, b - Math.round(P.ABRUPT_S * rate));
+    return b - a > 4 * P.END_FADE_S * rate && peakDb(channels, from, b) >= P.ABRUPT_DB;
   }
 
   // ---- Sound quality (round 51): the rate, resampling, precision and dither, LAME 3.100 -------------

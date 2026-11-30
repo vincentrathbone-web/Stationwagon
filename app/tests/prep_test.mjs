@@ -74,6 +74,21 @@ check("the last minute is measured second by second, silence as -99", tail.lengt
 check("  a long song gives 60 values", core.outro(tone([[-23, 70]], 44100), 44100).length === core.P.OUTRO_S);
 r = core.prepare(tone([[-26, 8]], R), R, L16);
 check("  and song prep keeps them, levelled like the song", r.info.outro.length === 8 && r.info.outro.every((v) => near(v, -16, 0.3)), JSON.stringify(r.info.outro));
+// a song that stops dead (a download cut short, 2026-11-30): its last 0.3 s at -25 dB or louder fades out over 2 s
+{
+  const peakOf = (ch, a, b) => { let m = 0; for (const x of ch) for (let i = a; i < b; i++) m = Math.max(m, Math.abs(x[i])); return m > 0 ? 20 * Math.log10(m) : -Infinity; };
+  r = core.prepare(tone([[-20, 12]], R), R, L16);
+  const n = r.channels[0].length, g = r.info.gain_db;
+  check("a song that stops dead fades out over its last 2 s", r.info.end_fade_s === 2 && peakOf(r.channels, n - R / 10, n) < -20 + g - 20 && near(peakOf(r.channels, n - 2.2 * R, n - 2.1 * R), -20 + g, 0.5), JSON.stringify(r.info));
+  r = core.prepare(tone([[-20, 12], [-30, 0.4]], R), R, L16);
+  check("  one ending under -25 dB is left as it is", r.info.end_fade_s === 0, JSON.stringify(r.info));
+  r = core.prepare(tone([[-20, 12], [-24, 0.4]], R), R, L16);
+  check("  one ending at -24 dB counts as stopping dead", r.info.end_fade_s === 2, JSON.stringify(r.info));
+  r = core.prepare(tone([[-20, 12], [null, 2]], R), R, L16);
+  check("  a hard stop followed by silence still counts (the silence is trimmed first)", r.info.end_fade_s === 2, JSON.stringify(r.info));
+  r = core.prepare(tone([[-20, 5]], R), R, L16);
+  check("  a clip shorter than 8 s keeps its own end", r.info.end_fade_s === 0, JSON.stringify(r.info));
+}
 
 console.log("A song's peaks for the listeners' output strip (round 87)");
 {

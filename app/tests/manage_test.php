@@ -296,12 +296,12 @@ try {
     $fresh = fn() => $db->run('SELECT * FROM ' . $db->table('stations') . ' WHERE id = ?', [$station['id']])->fetch();
     $set = new StationSettings($db, $fresh());
     // WordWave's since round 86: crossfade 8 s, ads 1 s, skip fade 4 s, 224 kbps (mastering on and -11 LUFS: checked above and below)
-    $defaults = ['crossfade_seconds' => 8, 'ads_crossfade_seconds' => 1.0, 'jingles_crossfade_seconds' => 1.0, 'fade_shape' => 'equal_power', 'skip_fade_seconds' => 4.0, 'live_fade_seconds' => 6.0, 'duck_db' => -12,
+    $defaults = ['crossfade_seconds' => 8, 'ads_crossfade_seconds' => 1.5, 'ads_crossfade_after_seconds' => 1.5, 'jingles_crossfade_seconds' => 1.5, 'jingles_crossfade_after_seconds' => 1.5, 'fade_shape' => 'equal_power', 'skip_fade_seconds' => 4.0, 'live_fade_seconds' => 6.0, 'duck_db' => -12,
         'live_timeout_seconds' => 8, 'rejoin_minutes' => 10, 'silence_db' => -40, 'recent_tracks' => 5, 'ratings_influence' => 0, 'prep_master' => 0, 'prep_level' => 1, 'prep_target' => -16.0, 'live_kbps' => 192, 'prep_kbps' => 224, // master and target as the loudness checks above saved them
         'prep_rate' => 44100, 'prep_precision' => 32, 'prep_dither' => 1, 'prep_quality' => 9, 'look' => 'green'];
     check('the defaults are WordWave\'s sound (round 86)', $set->values() === $defaults, json_encode($set->values()));
     check('with 6 s pieces a DJ gets at least 8 s', $set->minLiveTimeout() === 8);
-    $good = ['crossfade_seconds' => '4', 'ads_crossfade_seconds' => '1.5', 'jingles_crossfade_seconds' => '0.5', 'fade_shape' => 'linear', 'skip_fade_seconds' => '1.5', 'live_fade_seconds' => '3', 'duck_db' => '-18',
+    $good = ['crossfade_seconds' => '4', 'ads_crossfade_seconds' => '1.5', 'ads_crossfade_after_seconds' => '2', 'jingles_crossfade_seconds' => '0.5', 'jingles_crossfade_after_seconds' => '1', 'fade_shape' => 'linear', 'skip_fade_seconds' => '1.5', 'live_fade_seconds' => '3', 'duck_db' => '-18',
         'live_timeout_seconds' => '12', 'rejoin_minutes' => '0', 'silence_db' => '0', 'recent_tracks' => '1', 'ratings_influence' => '1', 'prep_master' => '1', 'prep_level' => '0', 'prep_target' => '-14.5', 'live_kbps' => '128', 'prep_kbps' => '256',
         'prep_rate' => '48000', 'prep_precision' => '24', 'prep_dither' => '0', 'prep_quality' => '7'];
     [, $errs] = $set->save(['crossfade_seconds' => '13', 'ads_crossfade_seconds' => '12.3', 'fade_shape' => 'wobbly', 'skip_fade_seconds' => '0.3', 'live_fade_seconds' => 'soon', 'duck_db' => '3',
@@ -312,7 +312,7 @@ try {
         && str_contains($errs['duck_db'], '-24 to 0 dB') && $errs['silence_db'] === 'Move on when a song goes quiet: choose one of the options.', $errs['duck_db']);
     check('  and nothing is stored', (new StationSettings($db, $fresh()))->values() === $defaults);
     [$updated, $errs] = $set->save($good);
-    check('good values are saved, choices as their own type', !$errs && (new StationSettings($db, $fresh()))->values() === ['crossfade_seconds' => 4, 'ads_crossfade_seconds' => 1.5, 'jingles_crossfade_seconds' => 0.5, 'fade_shape' => 'linear', 'skip_fade_seconds' => 1.5,
+    check('good values are saved, choices as their own type', !$errs && (new StationSettings($db, $fresh()))->values() === ['crossfade_seconds' => 4, 'ads_crossfade_seconds' => 1.5, 'ads_crossfade_after_seconds' => 2.0, 'jingles_crossfade_seconds' => 0.5, 'jingles_crossfade_after_seconds' => 1.0, 'fade_shape' => 'linear', 'skip_fade_seconds' => 1.5,
         'live_fade_seconds' => 3.0, 'duck_db' => -18, 'live_timeout_seconds' => 12, 'rejoin_minutes' => 0, 'silence_db' => 0, 'recent_tracks' => 1, 'ratings_influence' => 1, 'prep_master' => 1, 'prep_level' => 0, 'prep_target' => -14.5, 'live_kbps' => 128, 'prep_kbps' => 256,
         'prep_rate' => 48000, 'prep_precision' => 24, 'prep_dither' => 0, 'prep_quality' => 7, 'look' => 'green'], json_encode($errs));
     check('  a form without the station’s look (an older page) leaves it as it is (round 83)', (new StationSettings($db, $fresh()))->values()['look'] === 'green');

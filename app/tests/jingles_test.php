@@ -55,7 +55,7 @@ try {
 
     echo "The jingle settings\n";
     $jin = new Jingles($db, $station);
-    check('they start on: a jingle after every 3 songs (WordWave\x27s, round 86), blending over 1 s', Jingles::settings($station) === ['enabled' => true, 'every' => 3, 'crossfade' => 1.0], json_encode(Jingles::settings($station)));
+    check('they start on: a jingle after every 3 songs (WordWave\x27s, round 86), blending over 1.5 s (2026-11-30)', Jingles::settings($station) === ['enabled' => true, 'every' => 3, 'crossfade' => 1.5], json_encode(Jingles::settings($station)));
     [$u, $why] = $jin->saveSettings(['enabled' => '1', 'every' => '25']);
     check('25 songs is refused, and nothing is stored', $u === null && $why !== null && Jingles::settings($fresh())['every'] === 3);
     [$u, $why] = $jin->saveSettings(['enabled' => '1', 'every' => 'often']);
@@ -101,7 +101,9 @@ try {
     // one jingle on, a jingle after every 2 songs, no ads
     $jin->update($j2, ['title' => 'Jingle Beta', 'active' => '0']);
     $db->run("UPDATE $aT SET active = 0");
-    $p = new Planner($db, $station, $root);
+    // a crossfade into a jingle and a different one out of it (2026-11-30: before and after are apart)
+    $own = json_decode((string) ($station['settings'] ?? ''), true) ?: [];
+    $p = new Planner($db, ['settings' => json_encode(['jingles_crossfade_seconds' => 0.5, 'jingles_crossfade_after_seconds' => 2.0] + $own)] + $station, $root);
     $es = $p->timeline($t0);
     $k = implode('', $kinds($es));
     check('the plan is songs with a jingle after every 2', preg_match('/^(SSJ)+/', $k) === 1 && substr_count($k, 'J') >= 5, $k);
@@ -109,7 +111,9 @@ try {
     check('a jingle shows the station’s name, never its own title, and no artist, album, art or copyright line', $first['title'] === $station['name'] && $first['jingle_title'] === 'Jingle Alpha'
         && $first['artist'] === null && $first['album'] === null && $first['art'] === null && $first['rights'] === null && $first['track_id'] === $j1);
     $ji = array_keys(array_filter($kinds($es), fn($x) => $x === 'J'))[0];
-    check('it blends over its own short crossfade, and the song before it fades out over it too', abs($es[$ji]['fade_out'] - 1.0) < 1e-9 && abs($es[$ji - 1]['fade_out'] - 1.0) < 1e-9 && abs($es[$ji + 1]['fade_out'] - 8.0) < 1e-9);
+    check('the song before it fades into it over the crossfade into a jingle, and it fades out over the one out of a jingle', abs($es[$ji]['fade_out'] - 2.0) < 1e-9 && abs($es[$ji - 1]['fade_out'] - 0.5) < 1e-9 && abs($es[$ji + 1]['fade_out'] - 8.0) < 1e-9);
+    $before = $es[$ji - 1];
+    check('  the song before it plays on until just before its end (a piece at most short of the crossfade into the jingle), not where an 8 s crossfade would start', $before['full'] - $before['play'] >= 0.5 - 1e-6 && $before['full'] - $before['play'] < 0.5 + (float) $p->setting('segment_seconds') + 0.01, json_encode([$before['full'], $before['play']]));
     check('  a jingle plays whole (its whole length, give or take a piece)', $es[$ji]['play'] > 0 && $es[$ji]['play'] <= $lib->get($j1)['duration_s'] + 0.01);
     check('songs never repeat because of jingles (the recent songs ignore them)', count(array_unique(array_map(fn($e) => $e['track_id'], array_slice(array_filter($es, fn($e) => empty($e['jingle'])), 0, 4)))) === 4);
 

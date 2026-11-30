@@ -360,6 +360,7 @@ const MAP = {
   call: null,
   feedTitle: "Recent changes",
   feed: [
+    { what: "Crossfades into and out of ads and jingles", to: "Ads and jingles now have their own crossfade going in and coming out (1.5 s each by default), and the song before one plays on to it instead of stopping early; in the working copy, not live yet", at: "30 Nov" },
     { what: "The output strip no longer downloads a song twice", to: "The moving waveform in the listeners' player now draws the coming songs from a small file per song (about 24 KB for 4 minutes) instead of reading the song again, which sometimes downloaded it a second time. In a crossfade the line adds the two songs the way sound does. The server makes these files for every song; a station that can't, has the Music library page make them while it is open. Live on both stations", at: "26 Nov" },
     { what: "The studio opens on the stream you used last", to: "On a station with more than one stream, pick one with the switch at the top of the studio, and next time the studio (in the apps too, or a bookmark) opens there; a stream that is gone or no longer yours falls back to the main one. The apps also show each saved station's real name (in the next app releases); live 25 Nov", at: "25 Nov" },
     { what: "Prepare again on the server (v1.14)", to: "Song prep's Apply and the Music library's Re-level now run on the server when it prepares songs, so the page can be closed; a song on air waits and is put in place when it has finished; live 25 Nov", at: "25 Nov" },

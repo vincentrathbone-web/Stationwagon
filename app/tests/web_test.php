@@ -770,7 +770,7 @@ try {
         check('Sound & safety has them, in a Loudness group: pre-processing, normalization, and the target at the stored value with its four marked levels', $r['status'] === 200 && str_contains($r['body'], 'id="g-loudness"')
             && str_contains($r['body'], 'name="prep_master"') && str_contains($r['body'], 'name="prep_level"') && preg_match('~<input type="range" data-loud id="f-prep_target"[^>]*value="([^"]+)"~', $r['body'], $tm) === 1
             && (float) $tm[1] === $keepTarget && substr_count($r['body'], 'class="loudmark') === 4 && str_contains($r['body'], 'loudness.js?v=') && str_contains($r['body'], 'Spotify, YouTube'), $tm[1] ?? '');
-        check('  and the crossfade for ads, under the crossfade between songs', preg_match('~name="crossfade_seconds".*name="ads_crossfade_seconds"~s', $r['body']) === 1 && str_contains($r['body'], 'Crossfade for ads'));
+        check('  and the crossfade for ads, under the crossfade between songs', preg_match('~name="crossfade_seconds".*name="ads_crossfade_seconds"~s', $r['body']) === 1 && str_contains($r['body'], 'Crossfade into an ad') && str_contains($r['body'], 'Crossfade out of an ad'));
         make_mp3("$tmpDir/mastered.mp3", 20, ['title' => "Web Test Mastered " . strrev($tag)], random_int(0, 255));
         $r = $m->go('manage/library', ['csrf' => $csrf, 'action' => 'upload', 'files[0]' => new CURLFile("$tmpDir/mastered.mp3", 'audio/mpeg', 'mastered.mp3'),
             'source_sha1[0]' => sha1("mastered $tag"), 'prep_lufs[0]' => '-16', 'prep_mastered[0]' => '1'], ['Accept: application/json']);
@@ -1014,7 +1014,7 @@ try {
         $m->go('manage/jingles', ['csrf' => $csrf, 'action' => 'settings', 'every' => (string) $origJ['every']] + ($origJ['enabled'] ? ['enabled' => '1'] : []));
         check('  (put back as they were)', Stationwagon\Jingles::settings($db->run('SELECT * FROM ' . $db->table('stations') . ' WHERE id = ?', [$stationId])->fetch()) === $origJ);
         $r = $m->go('manage/sound');
-        check('Sound & safety has the crossfade for jingles under the ads’ one', preg_match('~name="ads_crossfade_seconds".*name="jingles_crossfade_seconds"~s', $r['body']) === 1 && str_contains($r['body'], 'Crossfade for jingles'));
+        check('Sound & safety has the crossfade for jingles under the ads’ one', preg_match('~name="ads_crossfade_seconds".*name="jingles_crossfade_seconds"~s', $r['body']) === 1 && str_contains($r['body'], 'Crossfade into a jingle') && str_contains($r['body'], 'Crossfade out of a jingle'));
         $r = $m->go('manage/jingles?confirm=' . $jId);
         check('Remove asks first', str_contains($r['body'], 'Remove this jingle?') && str_contains($r['body'], 'Yes, remove'));
         $r = $m->go('manage/jingles', ['csrf' => $csrf, 'action' => 'delete', 'id' => $jId]);

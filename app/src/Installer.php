@@ -254,10 +254,10 @@ final class Installer
             'ads_enabled' => 1, 'ads_every_songs' => 3, 'ads_per_break' => 1, 'ads_gap_minutes' => 0,
             // ads are short, so they blend with the songs around them over 1 s, not the songs' 8 s (WordWave's, round 86;
             // it was 2 s from round 64)
-            'ads_crossfade_seconds' => 1.0,
+            'ads_crossfade_seconds' => 1.5, 'ads_crossfade_after_seconds' => 1.5, // into and out of an ad, 1.5 s each (the user, 2026-11-30; one 1 s value before)
             // jingles (round 70): one after every 3 songs (WordWave's, round 86; it was 4); they blend over 1 s (the Jingles
             // screen, Sound & safety)
-            'jingles_enabled' => 1, 'jingles_every_songs' => 3, 'jingles_crossfade_seconds' => 1.0,
+            'jingles_enabled' => 1, 'jingles_every_songs' => 3, 'jingles_crossfade_seconds' => 1.5, 'jingles_crossfade_after_seconds' => 1.5, // into and out of a jingle (2026-11-30)
             'live_timeout_seconds' => 8, 'listener_delay_seconds' => 20,
             'live_fade_seconds' => 6.0, // the go-live fade; until 2026-10-20 it was the crossfade
             // v0.4 Sound & safety (round 25)

@@ -28,6 +28,9 @@ final class Planner
     public const KEEP_HISTORY_SECONDS = 86400;
     public const WINDOW_SEGMENTS = 5;
     public const RESTART_AFTER_SECONDS = 60;
+    /** A jingle, an ad and the song before one move on at the last piece boundary leaving at least this much (seconds);
+     * the fade is then as long as what is left, up to its setting (2026-11-30: they lost up to 6 s before). */
+    public const SHORT_TAIL_SECONDS = 0.5;
 
     private array $settings;
     private ?array $tracks = null;
@@ -573,6 +576,9 @@ final class Planner
         // live show: listeners are ~20 s behind and must hear no gap). But after a quiet spell (no
         // listeners, no cron) start again at "now" rather than fill the gap with songs nobody
         // heard. Numbering carries on either way.
+        if ($forced !== null && $prev !== null) {
+            $prev = $this->playOnBefore($prev, $forced, $now);
+        }
         $start = $this->startAfter($prev, $now);
         $track = $forced ?? $this->pickTrack($start, $recent);
         if ($track === null) {
@@ -585,8 +591,13 @@ final class Planner
         // an ad is short: it blends with the song before it and with whatever follows over the ads' crossfade
         // a jingle is tinier still: it blends over its own, shorter crossfade (round 70)
         $short = !empty($track['ad']) || !empty($track['jingle']);
-        $xf = !empty($track['jingle']) ? (float) $this->settings['jingles_crossfade_seconds'] : (!empty($track['ad']) ? (float) $this->settings['ads_crossfade_seconds'] : (float) $this->settings['crossfade_seconds']);
-        $target = max(0.0, $track['duration'] - $xf);
+        // since 2026-11-30 ads and jingles have a crossfade into them and one out of them: $xf is this one's own fade out
+        // (out of it), $into the fade from the song before into it
+        $xf = !empty($track['jingle']) ? (float) $this->settings['jingles_crossfade_after_seconds'] : (!empty($track['ad']) ? (float) $this->settings['ads_crossfade_after_seconds'] : (float) $this->settings['crossfade_seconds']);
+        $into = !empty($track['jingle']) ? (float) $this->settings['jingles_crossfade_seconds'] : (!empty($track['ad']) ? (float) $this->settings['ads_crossfade_seconds'] : $xf);
+        // A jingle or an ad keeps its end (2026-11-30): pieces are ~6 s, so leaving its whole fade could cut up to 6 s of
+        // it; it moves on at the last boundary leaving at least SHORT_TAIL_SECONDS, and fades over what is left
+        $target = max(0.0, $track['duration'] - ($short ? min($xf, self::SHORT_TAIL_SECONDS) : $xf));
         // Silence detection: move on where the song goes quiet for good, so a long fade-out or a
         // silent tail doesn't become dead air; the quiet part still plays out under the next song
         $quiet = self::quietFrom($track, (float) $this->settings['silence_db']);
@@ -609,11 +620,53 @@ final class Planner
         ];
         $this->insertEntry($row);
         if ($prev && $short && $prev['type'] === 'song') {
-            // the song before an ad or a jingle fades out over the shorter crossfade too (its end is where the ad starts; only the fade is shorter)
-            $this->db->run('UPDATE ' . $this->db->table('timeline') . ' SET fade_out_s = ? WHERE station_id = ? AND n = ?', [$xf, $this->station['id'], $prev['n']]);
+            // the song before an ad or a jingle fades out over the crossfade into it (its end is where the ad starts; only the fade is shorter)
+            $this->db->run('UPDATE ' . $this->db->table('timeline') . ' SET fade_out_s = ? WHERE station_id = ? AND n = ?', [$into, $this->station['id'], $prev['n']]);
         }
         return ['n' => $row['n'], 'type' => 'song', 'track_id' => $track['id'], 'start' => $start, 'play' => $row['play_s'],
                 'end' => $start + $row['play_s'], 'seq' => $row['seq'], 'piece_count' => $count];
+    }
+
+    /**
+     * A song with an ad or a jingle after it plays on until just before its end (2026-11-30). It was planned to end
+     * where a song's long crossfade (8 s) would start, on a piece boundary, so with the ad's short fade it was cut
+     * up to 14 s early. Now it moves on at the last piece boundary that leaves SHORT_TAIL_SECONDS, fading into the ad
+     * or jingle over what is left up to its setting (or where it goes quiet for good, as before). Only for a song nobody can be hearing yet.
+     */
+    private function playOnBefore(array $prev, array $next, float $now): array
+    {
+        if (($prev['type'] ?? '') !== 'song' || empty($prev['track_id']) || $prev['start'] < $now + self::RESTART_AFTER_SECONDS) {
+            return $prev;
+        }
+        $t = $this->db->run('SELECT kind, duration_s, outro FROM ' . $this->db->table('tracks') . ' WHERE id = ?', [$prev['track_id']])->fetch();
+        if (!$t || ($t['kind'] ?? 'song') !== 'song') {
+            return $prev;
+        }
+        $into = (float) $this->settings[!empty($next['jingle']) ? 'jingles_crossfade_seconds' : 'ads_crossfade_seconds'];
+        $track = ['duration' => (float) $t['duration_s'], 'outro' => $t['outro']];
+        $target = max(0.0, $track['duration'] - min($into, self::SHORT_TAIL_SECONDS));
+        $quiet = self::quietFrom($track, (float) $this->settings['silence_db']);
+        if ($quiet !== null) {
+            $target = min($target, $quiet);
+        }
+        $count = 0;
+        $play = 0.0;
+        foreach ($this->pieces(['type' => 'song', 'track_id' => (int) $prev['track_id'], 'piece_count' => PHP_INT_MAX]) as $p) {
+            if ($count > 0 && $play + $p[2] > $target + 1e-6) {
+                break;
+            }
+            $count++;
+            $play += $p[2];
+        }
+        if ($count <= (int) $prev['piece_count']) {
+            return $prev; // never shorter than planned
+        }
+        $this->db->run('UPDATE ' . $this->db->table('timeline') . ' SET piece_count = ?, play_s = ? WHERE station_id = ? AND n = ?',
+            [$count, round($play, 4), $this->station['id'], $prev['n']]);
+        $prev['piece_count'] = $count;
+        $prev['play'] = round($play, 4);
+        $prev['end'] = $prev['start'] + $prev['play'];
+        return $prev;
     }
 
     /**
