@@ -613,6 +613,9 @@ final class Planner
             $count++;
             $play += $p[2];
         }
+        if ($short && $quiet === null) {
+            [$count, $play] = self::toTheEnd($allPieces, $count, $play, $track['duration'], $xf);
+        }
         $row = [
             'n' => $prev ? $prev['n'] + 1 : 0, 'type' => 'song', 'track_id' => $track['id'], 'start_at' => $start,
             'play_s' => round($play, 4), 'full_s' => $track['duration'], 'fade_out_s' => $xf,
@@ -651,12 +654,16 @@ final class Planner
         }
         $count = 0;
         $play = 0.0;
-        foreach ($this->pieces(['type' => 'song', 'track_id' => (int) $prev['track_id'], 'piece_count' => PHP_INT_MAX]) as $p) {
+        $prevPieces = $this->pieces(['type' => 'song', 'track_id' => (int) $prev['track_id'], 'piece_count' => PHP_INT_MAX]);
+        foreach ($prevPieces as $p) {
             if ($count > 0 && $play + $p[2] > $target + 1e-6) {
                 break;
             }
             $count++;
             $play += $p[2];
+        }
+        if ($quiet === null) {
+            [$count, $play] = self::toTheEnd($prevPieces, $count, $play, $track['duration'], $into);
         }
         if ($count <= (int) $prev['piece_count']) {
             return $prev; // never shorter than planned
@@ -690,6 +697,23 @@ final class Planner
         $at = $track['duration'] - $n + $last + 1;
         // only for a real quiet tail (over 2 s), and never cutting a song shorter than 30 s
         return $track['duration'] - $at > 2.0 && $at >= 30.0 ? round($at, 3) : null;
+    }
+
+    /**
+     * Pieces are ~6 s, so the last boundary leaving SHORT_TAIL_SECONDS can still leave more than the fade: a jingle of
+     * 9.2 s would stop at 6 s. Then it plays to its very end instead (its own last sound, a short blend into the next),
+     * so a jingle, an ad or the song before one is never cut by more than its fade (2026-11-30). Returns [count, play].
+     */
+    private static function toTheEnd(array $pieces, int $count, float $play, float $duration, float $fade): array
+    {
+        if ($duration - $play <= $fade + 1e-6) {
+            return [$count, $play];
+        }
+        $all = 0.0;
+        foreach ($pieces as $p) {
+            $all += $p[2];
+        }
+        return [count($pieces), $all];
     }
 
     private function insertEntry(array $row): void

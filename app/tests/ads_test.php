@@ -173,7 +173,8 @@ try {
     $plainSong = null;
     foreach ($entries as $k => $e) { if (empty($e['ad']) && empty($entries[$k + 1]['ad']) && !empty($entries[$k + 1])) { $plainSong = $e; break; } }
     check('  an ad blends over the ads’ crossfades (1.5 s into it and out of it since 2026-11-30), and so does the song before it; other songs keep their 8 s', $xfAd['fade_out'] === 1.5 && $songBefore['fade_out'] === 1.5 && $plainSong !== null && $plainSong['fade_out'] === 8.0
-        && $xfAd['full'] - $xfAd['play'] >= 1.5 - 1e-6 && $xfAd['full'] - $xfAd['play'] < 1.5 + 8.1, json_encode([$xfAd['fade_out'], $songBefore['fade_out'], $plainSong['fade_out'] ?? null]));
+        // and it keeps its end: at most its fade out unplayed, or played to its very end (2026-11-30)
+        && $xfAd['full'] - $xfAd['play'] >= -1e-6 && $xfAd['full'] - $xfAd['play'] <= 1.5 + 1e-6, json_encode([$xfAd['fade_out'], $songBefore['fade_out'], $plainSong['fade_out'] ?? null, $xfAd['full'], $xfAd['play']]));
     $joined = true;
     foreach ($entries as $k => $e) { if ($k > 0) { $joined = $joined && abs($e['start'] - $entries[$k - 1]['end']) < 0.002; } }
     check('  and the entries still follow each other with no gap', $joined);

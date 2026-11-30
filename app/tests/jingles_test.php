@@ -113,8 +113,10 @@ try {
     $ji = array_keys(array_filter($kinds($es), fn($x) => $x === 'J'))[0];
     check('the song before it fades into it over the crossfade into a jingle, and it fades out over the one out of a jingle', abs($es[$ji]['fade_out'] - 2.0) < 1e-9 && abs($es[$ji - 1]['fade_out'] - 0.5) < 1e-9 && abs($es[$ji + 1]['fade_out'] - 8.0) < 1e-9);
     $before = $es[$ji - 1];
-    check('  the song before it plays on until just before its end (a piece at most short of the crossfade into the jingle), not where an 8 s crossfade would start', $before['full'] - $before['play'] >= 0.5 - 1e-6 && $before['full'] - $before['play'] < 0.5 + (float) $p->setting('segment_seconds') + 0.01, json_encode([$before['full'], $before['play']]));
-    check('  a jingle plays whole (its whole length, give or take a piece)', $es[$ji]['play'] > 0 && $es[$ji]['play'] <= $lib->get($j1)['duration_s'] + 0.01);
+    $leftOf = fn($e) => $e['full'] - $e['play'];
+    check('  the song before it plays on: it leaves at most the crossfade into the jingle unplayed, or plays to its very end', $leftOf($before) <= 0.5 + 1e-6, json_encode([$before['full'], $before['play']]));
+    $js = array_values(array_filter($es, fn($e) => !empty($e['jingle'])));
+    check('  every jingle leaves at most its fade out unplayed, or plays to its very end (never cut by a whole piece)', $js && !array_filter($js, fn($e) => $leftOf($e) > 2.0 + 1e-6), json_encode(array_map(fn($e) => [$e['full'], $e['play']], $js)));
     check('songs never repeat because of jingles (the recent songs ignore them)', count(array_unique(array_map(fn($e) => $e['track_id'], array_slice(array_filter($es, fn($e) => empty($e['jingle'])), 0, 4)))) === 4);
 
     echo "What listeners see\n";
