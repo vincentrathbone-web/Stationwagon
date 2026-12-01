@@ -187,7 +187,7 @@ details.built summary:hover{background:var(--ground)}
    Feature states: done, progress (building now), waiting (on the user), next (in the current
    version, not started), later (a later version). "v" is the version a feature belongs to. */
 const MAP = {
-  updated: "1 Dec",
+  updated: "2 Dec",
   commits: 120,
   version: "0.9.25-dev",
   foundation: "Plan, proof of concept and Core & manager (v0.1) done 19–20 Oct",
@@ -208,7 +208,7 @@ const MAP = {
     { v: "v1.7", name: "Ads and jingles like the music library", when: "live 12 Nov" },
     { v: "v1.8", name: "Gansbaai Community Radio", when: "own domain 1 Dec, needs your details" },
     { v: "v1.9", name: "Gansbaai branding", when: "live 13 Nov" },
-    { v: "v1.10", name: "Gansbaai Android app", when: "planned" },
+    { v: "v1.10", name: "Gansbaai Android app", when: "released 1 Dec (1.0.1)" },
     { v: "v1.11", name: "Many stations in the studio apps", when: "live 25 Nov, apps built" },
     { v: "v1.12", name: "Stream quality for listeners", when: "planned" },
     { v: "v1.13", name: "Song prep on the server", when: "live 13 Nov" },
@@ -310,8 +310,8 @@ const MAP = {
       { text: "Applied to the station and the site", note: "the WordPress theme with a contact form that emails the station; the player bar in the Gansbaai colours", v: "v1.9", state: "done" },
       { text: "Spam check on the contact form (Cloudflare Turnstile)", note: "added after the site went live, at your request", v: "v1.9", state: "done" },
       { text: "Studio login in the site's menu and footer", v: "v1.11", state: "done" },
-      { text: "Listener app from the config file", v: "v1.10", state: "later" },
-      { text: "Test on the phone, release", v: "v1.10", state: "later" }
+      { text: "Listener app from the config file", note: "made in the Gansbaai-Radio repository from WordWave's blueprint; it crossfades and updates itself", v: "v1.10", state: "done" },
+      { text: "Test on the phone, release", note: "1.0.0 tried on the owner's phone and released; 1.0.1 released 1 Dec, not yet tried on a phone", v: "v1.10", state: "waiting" }
     ]},
     { name: "Streaming & hosting", blurb: "Shared cPanel or HestiaCP hosting with Cloudflare in front.", features: [
       { text: "Timeline planned on request; HLS stream; Cloudflare caching", v: "v0.1", state: "done" },
@@ -323,7 +323,7 @@ const MAP = {
       { text: "Test: the mixed stream beside WordWave's, on an address no listener uses yet", note: "live since 1 Dec at wordwave.co.za/radio/?mix=1; listeners still hear the plain stream", v: "test", state: "done" },
       { text: "The ?mix=1 page's moving waveform, spectrum and crossfade colours", note: "drawn from the stream's own pieces; passes on this PC in Edge and Firefox and on the phone; live on WordWave since 1 Dec", v: "test", state: "done" },
       { text: "The WordPress plugin only ever moves a station forward (plugin 1.2.3)", note: "plugin 1.2.1 had put WordWave back on old code on 1 Dec; tested on this PC; on WordWave's WordPress since 1 Dec", v: "test", state: "done" },
-      { text: "Update Gansbaai's WordPress plugin to 1.2.3", note: "about 21:30 on 1 Dec, after the translation work there; it moves Gansbaai's station up to 0.9.26-dev, so its database is backed up first", v: "test", state: "next" },
+      { text: "Update Gansbaai's WordPress plugin to 1.2.3", note: "done 1 Dec 21:47, after the translation work there; Gansbaai's station moved up to 0.9.26-dev with it (backed up first)", v: "test", state: "done" },
       { text: "Decide: do the player and the apps move to the mixed stream?", note: "after it has run beside WordWave for a day or so", v: "test", state: "next" }
     ]},
     { name: "Windows studio app", blurb: "The studio in a desktop window, for DJs who use BUTT or Mixxx.", features: [
@@ -364,12 +364,13 @@ const MAP = {
   next: {
     title: "Next: listen to WordWave's mixed stream (?mix=1), then decide",
     text: "The stream with its crossfades mixed on the server passes every test on this PC: 30 simulated minutes, and Edge, Firefox and VLC playing it with every fade in place and no gaps. Since 1 Dec it runs beside WordWave at wordwave.co.za/radio/?mix=1 (the database backed up first), where VLC, Edge and the phone play it with every crossfade mixed in time and no gaps; nobody else hears it yet. Listen to it there (or in VLC), and once it has run for a day you decide whether the player and the apps move to it. Still open from before: the strip on 48 kHz devices, and Android 0.7.7 waits for the phone.",
-    order: ["Listen to WordWave's mixed stream (?mix=1) and decide","Finish the strip's waveform files (the 48 kHz fix, live tests)","v1.11 Android phone tests and the Android release","v1.8 Gansbaai: your line-up, contact details and privacy email","v1.10 Gansbaai Android app","v1.12 Stream quality (needs a decision)"]
+    order: ["Listen to WordWave's mixed stream (?mix=1) and decide","Finish the strip's waveform files (the 48 kHz fix, live tests)","v1.11 Android phone tests and the Android release","v1.8 Gansbaai: your line-up, contact details and privacy email","v1.10 Gansbaai app 1.0.1 on a phone","v1.12 Stream quality (needs a decision)"]
   },
   call: null,
   feedTitle: "Recent changes",
   feed: [
-    { what: "A WordPress plugin fault found and fixed", to: "This afternoon, opening an admin page on WordWave's WordPress let the Stationwagon plugin put its own older copy of the station's code back (songs, settings and the database were untouched). The deploy put the newest code back, and WordWave's WordPress now has the plugin's new version (1.2.3), which only ever moves a station forward. Gansbaai's WordPress gets it in about an hour, after the translation work there", at: "1 Dec" },
+    { what: "The other projects' notes read in", to: "WordWave's and Gansbaai's own notes are now in this project's notes too: Gansbaai's listener app is out (1.0.1, it updates itself; 1.0.1 still to try on a phone), its website speaks English and Afrikaans, and DJs must save its new address in the studio apps. WordWave's app is on 0.1.5 and also updates itself. Both apps crossfade from the station's timeline, so moving them to the mixed stream would need a new release of each." },
+    { what: "A WordPress plugin fault found and fixed", to: "This afternoon, opening an admin page on WordWave's WordPress let the Stationwagon plugin put its own older copy of the station's code back (songs, settings and the database were untouched). The deploy put the newest code back, and WordWave's WordPress now has the plugin's new version (1.2.3), which only ever moves a station forward. Gansbaai's WordPress got it too that evening, with its station moved up to the newest code", at: "1 Dec" },
     { what: "The mixed stream's page has its waveform back", to: "The page with ?mix=1 shows the moving waveform again, with each song in its own colour so a crossfade goes from blue to pink, and the spectrum moves with the music. Because that page only plays the stream (nothing mixed in the phone), it now works them out from the stream's own pieces, which it already holds 20 s ahead; on the phone this costs about what the two-deck player's waveform does. Tested on this PC and the phone, and live on WordWave since 1 Dec", at: "1 Dec" },
     { what: "Test: the stream with its crossfades mixed on the server", to: "A second stream address (?mix=1) carries the same songs with each crossfade, jingle and ad fade already mixed in by the server, so a plain player (VLC, a phone app, a car) hears the station as the two-deck player makes it. Only the few seconds where songs overlap are made again; everything else is the stored song, byte for byte. Tested on this PC for 30 simulated minutes and by ear in Edge, Firefox and VLC: every fade within 1.5 dB, no gaps; it costs about 20 s of one core an hour. Live beside WordWave's plain stream since 1 Dec (?mix=1; nobody hears it unless they open that address). If the mixer ever hangs, a listener waits about 7 s at most and hears that change as a plain cut. Nothing changed for today's listeners", at: "1 Dec" },
     { what: "Fix: a song that stops dead keeps the station's loudness", to: "Since 30 Nov such a song fades out over its last 2 s; that fade made it a touch quieter than the station's level (a fraction of a dB). Song prep now measures it again after the fade, so it is stored right at the level. Found while running every test for the mixed stream", at: "1 Dec" },
