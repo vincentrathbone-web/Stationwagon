@@ -311,7 +311,7 @@ const MAP = {
       { text: "Spam check on the contact form (Cloudflare Turnstile)", note: "added after the site went live, at your request", v: "v1.9", state: "done" },
       { text: "Studio login in the site's menu and footer", v: "v1.11", state: "done" },
       { text: "Listener app from the config file", note: "made in the Gansbaai-Radio repository from WordWave's blueprint; it crossfades and updates itself", v: "v1.10", state: "done" },
-      { text: "Test on the phone, release", note: "1.0.0 tried on the owner's phone and released; 1.0.1 released 1 Dec, not yet tried on a phone", v: "v1.10", state: "waiting" }
+      { text: "Test on the phone, release", note: "1.0.0 and 1.0.1 tried on a phone and released (1.0.1 tested 2 Dec)", v: "v1.10", state: "done" }
     ]},
     { name: "Streaming & hosting", blurb: "Shared cPanel or HestiaCP hosting with Cloudflare in front.", features: [
       { text: "Timeline planned on request; HLS stream; Cloudflare caching", v: "v0.1", state: "done" },
@@ -343,7 +343,7 @@ const MAP = {
       { text: "Android: several stations and streams in one app", v: "v1.11", state: "done" },
       { text: "Android: saved stations, picked or added on the sign-in card", v: "v1.11", state: "done" },
       { text: "Android: opens the stream used last; the studio's switch picks it", note: "and each station's real name in the list", v: "v1.11", state: "done" },
-      { text: "Android: tests on the phone and release", note: "0.7.7 built; the phone test waits for the phone", v: "v1.11", state: "next" }
+      { text: "Android: tests on the phone and release", note: "0.7.7 built and its phone tests done 2 Dec; the release is next", v: "v1.11", state: "next" }
     ]},
     { name: "Listener app (Android)", blurb: "A listener-only app per station, made from one config file (in WordWave's repo).", features: [
       { text: "Live stream, schedule with reminders, podcasts with notes", v: "v0.8", state: "done" },
@@ -355,7 +355,7 @@ const MAP = {
       { text: "The pilot station, live at wordwave.co.za/radio", v: "v0.8", state: "done" },
       { text: "Launch: WordWave on air on Stationwagon, playing non-stop", v: "v1.0", state: "done" },
       { text: "Switch WordWave over", v: "v1.0", state: "done" },
-      { text: "Back up the new app keys", v: "v1.0.1", state: "next" },
+      { text: "Back up the new app keys", note: "all the apps' keys in a private repository, 2 Dec", v: "v1.0.1", state: "done" },
       { text: "Enter the real line-up and privacy details", v: "v1.0.1", state: "next" },
       { text: "Guides for station managers and DJs", v: "v1.0.1", state: "later" },
       { text: "Release package and upgrade path", note: "upgrades without WordPress still by hand", v: "v1.0.1", state: "later" }
@@ -364,11 +364,12 @@ const MAP = {
   next: {
     title: "Next: listen to WordWave's mixed stream (?mix=1), then decide",
     text: "The stream with its crossfades mixed on the server passes every test on this PC: 30 simulated minutes, and Edge, Firefox and VLC playing it with every fade in place and no gaps. Since 1 Dec it runs beside WordWave at wordwave.co.za/radio/?mix=1 (the database backed up first), where VLC, Edge and the phone play it with every crossfade mixed in time and no gaps; nobody else hears it yet. Listen to it there (or in VLC), and once it has run for a day you decide whether the player and the apps move to it. Still open from before: the strip on 48 kHz devices, and Android 0.7.7 waits for the phone.",
-    order: ["Listen to WordWave's mixed stream (?mix=1) and decide","Finish the strip's waveform files (the 48 kHz fix, live tests)","v1.11 Android phone tests and the Android release","v1.8 Gansbaai: your line-up, contact details and privacy email","v1.10 Gansbaai app 1.0.1 on a phone","v1.12 Stream quality (needs a decision)"]
+    order: ["Listen to WordWave's mixed stream (?mix=1) and decide","v1.11 The Android studio release (0.7.7)","v1.8 Gansbaai: your line-up, contact details and privacy email","v1.12 Stream quality (needs a decision)"]
   },
   call: null,
   feedTitle: "Recent changes",
   feed: [
+    { what: "Phone tests done, one fix dropped", to: "The Android studio app 0.7.7 and Gansbaai's app 1.0.1 passed their phone tests, so Gansbaai's app (v1.10) is complete and 0.7.7 only needs releasing. The small loudness difference in the output strip on some phones (48 kHz) will not be fixed: it is not needed. All the apps' signing keys are now backed up." },
     { what: "The other projects' notes read in", to: "WordWave's and Gansbaai's own notes are now in this project's notes too: Gansbaai's listener app is out (1.0.1, it updates itself; 1.0.1 still to try on a phone), its website speaks English and Afrikaans, and DJs must save its new address in the studio apps. WordWave's app is on 0.1.5 and also updates itself. Both apps crossfade from the station's timeline, so moving them to the mixed stream would need a new release of each." },
     { what: "A WordPress plugin fault found and fixed", to: "This afternoon, opening an admin page on WordWave's WordPress let the Stationwagon plugin put its own older copy of the station's code back (songs, settings and the database were untouched). The deploy put the newest code back, and WordWave's WordPress now has the plugin's new version (1.2.3), which only ever moves a station forward. Gansbaai's WordPress got it too that evening, with its station moved up to the newest code", at: "1 Dec" },
     { what: "The mixed stream's page has its waveform back", to: "The page with ?mix=1 shows the moving waveform again, with each song in its own colour so a crossfade goes from blue to pink, and the spectrum moves with the music. Because that page only plays the stream (nothing mixed in the phone), it now works them out from the stream's own pieces, which it already holds 20 s ahead; on the phone this costs about what the two-deck player's waveform does. Tested on this PC and the phone, and live on WordWave since 1 Dec", at: "1 Dec" },

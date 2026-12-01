@@ -22,13 +22,11 @@ Who does it: **(Claude)** an agent session can do it alone; **(you)** needs you;
       1 December; each handover lists them). **(Claude, with your OK)**
 
 ## 3. Stationwagon: unfinished rounds
-- [ ] **Round 88, the strip's estimate on a 48 kHz sound engine:** choose a fix (multiple choice), build it, test
-      on Laragon, deploy to both stations. **(you choose, Claude builds)**
-- [ ] Round 88: `player_browser_test.mjs --listen-only` 3 times on each station, then the test log row made final,
-      then commit. **(Claude)**
-- [ ] **Android studio app `0.7.7`:** with the phone connected and unlocked, `android_test.mjs` (two test builds
-      first) and `player_phone_test.mjs`, then release `android-v0.7.7`. Windows `v0.6.10` is already out.
-      **(Claude, phone from you)**
+- [x] ~~**Round 88, the strip's estimate on a 48 kHz sound engine**~~: **no longer needed** (the user, 2026-12-02), so
+      the round is closed as it stands, with its listen-only runs.
+- [x] **Android studio app `0.7.7` phone tests** (`android_test.mjs`, `player_phone_test.mjs`): **done** (the user,
+      2026-12-02).
+- [ ] Release `android-v0.7.7` (not on GitHub yet; Windows `v0.6.10` is already out). **(Claude, with your OK)**
 - [ ] **Round 90, the mixed stream:** listen to `?mix=1` on WordWave; after a day, `mixstream_live_test.mjs`
       again and the cost from the run log. **(you listen, Claude tests)**
 - [ ] Then decide whether the player and both listener apps move to the mixed stream (needs a new WordWave
@@ -39,9 +37,8 @@ Who does it: **(Claude)** an agent session can do it alone; **(you)** needs you;
       sites without WordPress, the optional Icecast relay, listener chat, AutoDJ using star ratings. **(you pick)**
 
 ## 4. Gansbaai Radio
-- [ ] **Try app `1.0.1` on a phone** (released without a phone test). **(Claude, phone from you)**
-- [ ] The app's phone test (`android_test.mjs`) adapted for Gansbaai (it still expects WordWave's set-up).
-      **(Claude)**
+- [x] **Try app `1.0.1` on a phone**: **done** (the user, 2026-12-02).
+- [x] The app's phone tests: **done** (the user, 2026-12-02).
 - [ ] **Save the new address** `https://gansbaairadio.co.za/radio/` in the Studio apps (Windows and Android) of
       everyone who uses them. **(you / the DJs)**
 - [ ] From the owner: the line-up (shows and DJs), staff, the station's privacy email. **(owner)**
