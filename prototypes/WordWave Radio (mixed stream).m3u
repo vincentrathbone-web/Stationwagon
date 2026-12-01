@@ -1,0 +1,5 @@
+#EXTM3U
+#EXTINF:-1,WordWave Radio (mixed stream, a test)
+https://wordwave.co.za/radio/api/stream.php?mix=1
+#EXTINF:-1,WordWave Radio (plain stream)
+https://wordwave.co.za/radio/api/stream.php
