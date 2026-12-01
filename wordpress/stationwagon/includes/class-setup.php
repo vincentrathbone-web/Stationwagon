@@ -33,6 +33,13 @@ final class Stationwagon_Setup
         return is_file($file) ? trim((string) file_get_contents($file)) : '';
     }
 
+    /** The app version the station's folder runs (its VERSION file), or '' when it can't be read. */
+    public static function installedVersion(string $dir): string
+    {
+        $file = rtrim($dir, '/\\') . '/VERSION';
+        return is_file($file) ? trim((string) @file_get_contents($file)) : '';
+    }
+
     /** The installed station, or null before setup. */
     public static function station(): ?array
     {
@@ -437,7 +444,21 @@ final class Stationwagon_Setup
     {
         $s = self::station();
         $v = self::bundledVersion();
-        if (!$s || $v === '' || ($s['version'] ?? '') === $v || !is_file(self::zipPath())) {
+        if (!$s || $v === '' || !is_file(self::zipPath())) {
+            return null;
+        }
+        // Only ever forward, from what the station's folder really runs: it may have been updated another way
+        // (deployed over SSH, setup.php). On 2026-12-01 plugin 1.2.1, which went by the version it noted at setup,
+        // put its own 0.9.7-dev over a station running 0.9.25-dev when an admin opened the dashboard.
+        $installed = self::installedVersion($s['dir']);
+        if ($installed !== '' && version_compare($v, $installed, '<=')) {
+            if (($s['version'] ?? '') !== $installed) {
+                $s['version'] = $installed;
+                update_option(self::OPTION, $s, false);
+            }
+            return null;
+        }
+        if ($installed === '' && ($s['version'] ?? '') === $v) {
             return null;
         }
         self::unpack($s['dir'], true);

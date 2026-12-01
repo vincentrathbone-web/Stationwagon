@@ -9,7 +9,11 @@
 //     every crossfade in time (none went out as stored pieces);
 //   - in every crossfade between two tone songs (the Skip's too), each tone's level follows its fade;
 //   - away from the fades each tone is steady, and the song before is gone;
-//   - no gaps (the output silent where a tone should be heard), no dropouts, stalls or waits, the speed never changed.
+//   - no gaps (the output silent where a tone should be heard), no dropouts, stalls or waits, the speed never changed;
+//   - the output strip and the spectrum, which this page draws from the stream's own pieces (no sound engine to measure):
+//     the strip's line follows each tone's level with no dips at the pieces' joins, each song alone in its own colour,
+//     in each crossfade the colours share the line as the fades do (and the picture shows both stacked), and the
+//     spectrum's loudest bar sits on the tone heard.
 //   node app/tests/mixstream_browser_test.mjs http://localhost:8080/stationwagon-app [--firefox | --phone | --vlc]
 // The browsers are driven as in rate_switch_browser_test.mjs (DevTools protocol, WebDriver BiDi, the phone over USB with
 // `adb reverse tcp:8080 tcp:8080`, unlocked). Needs SW_PHP (php.exe) unless php is on PATH. Changes the station's schedule
@@ -108,6 +112,33 @@ const TAP = `(() => {
   };
   setInterval(() => { try { const s = window.SwPlayer && SwPlayer.state && SwPlayer.state(), h = s && s.heard;
     const r = h === null || h === undefined ? null : read(); if (r) log.push([Math.round(h * 1000) / 1000, r[0], r[1]]); } catch (_) {} }, 50);
+  // the output strip and the spectrum (?mix=1 draws them from the stream's own pieces): every 100 ms what the strip
+  // measured just left of now (A, B, live, output) and the spectrum's loudest bar; in a crossfade, now and then, the
+  // strip's picture: how many columns just left of now hold both song colours
+  const wlog = window.__waveLog = [], shots = window.__waveShots = [];
+  const hex = (s) => { s = (s || "").trim().replace("#", ""); if (s.length === 3) s = s.split("").map((c) => c + c).join(""); const n = parseInt(s, 16); return s.length === 6 && !isNaN(n) ? [(n >> 16) & 255, (n >> 8) & 255, n & 255] : null; };
+  setInterval(() => { try {
+    const w = window.SwPlayer && SwPlayer.wave, b = w && w.base ? w.base() : null;
+    if (b === null) return;
+    const n = w.now(), m = w.measured(n - 0.3, n - 0.2), sp = SwPlayer.state().spectrum;
+    wlog.push([Math.round((n - 0.25 + b) * 1000) / 1000, m ? m.map((x) => Math.round(x * 1000) / 1000) : null, sp.lit, sp.topHz]);
+    if (m && m[0] > 0.03 && m[1] > 0.03 && shots.length < 20 && (!shots.length || n - shots[shots.length - 1].at > 1.5)) {
+      const cv = document.getElementById("lpWave") || document.getElementById("emWave"), root = document.getElementById("player") || document.getElementById("embed");
+      const ca = hex(getComputedStyle(root).getPropertyValue("--src-a")), cb = hex(getComputedStyle(root).getPropertyValue("--src-b"));
+      const W = cv.width, H = cv.height, px = cv.getContext("2d").getImageData(0, 0, W, H).data;
+      const near = (i, c) => c && Math.abs(px[i] - c[0]) + Math.abs(px[i + 1] - c[1]) + Math.abs(px[i + 2] - c[2]) < 90;
+      const x0 = Math.floor(W * 0.35), x1 = Math.floor(W * 0.5) - 4;
+      let a = 0, bb = 0, both = 0;
+      for (let x = x0; x < x1; x++) {
+        let ha = false, hb = false;
+        for (let y = 0; y < H; y++) { const i = (y * W + x) * 4; if (near(i, ca)) ha = true; else if (near(i, cb)) hb = true; }
+        if (ha) a++;
+        if (hb) bb++;
+        if (ha && hb) both++;
+      }
+      shots.push({ at: n, cols: x1 - x0, a, b: bb, both, w: W, h: H });
+    }
+  } catch (_) {} }, 100);
 })();`;
 
 // ---- the browser (as rate_switch_browser_test.mjs): open(url) gives a page, evaluate(page, expression) its value ------
@@ -466,6 +497,69 @@ try {
     inGap = quiet;
   }
   check("no gaps (the output silent where a tone should be heard)", gaps === 0, `${gaps} found`);
+
+  // ---- the output strip and the spectrum: drawn from the stream's own pieces (player.js mixWave) ------------------------
+  if (!VLC) {
+    console.log("The output strip and the spectrum");
+    const shown = await evaluate(page, "(() => { const c = document.getElementById('lpWave'), s = SwPlayer.state(); return { hidden: c.hidden, w: c.clientWidth, h: c.clientHeight, strip: s.diag.cost.strip, cost: s.diag.cost, wave: s.wave }; })()");
+    // what drawing them costs the page: its time over the next 10 s
+    const c0 = await evaluate(page, "({ c: SwPlayer.state().diag.cost, t: performance.now() })");
+    await sleep(10000);
+    const c1 = await evaluate(page, "({ c: SwPlayer.state().diag.cost, t: performance.now() })"), secs = (c1.t - c0.t) / 1000, per = (k) => ((c1.c[k] - c0.c[k]) / secs).toFixed(1);
+    console.log(`  (the page's time a second: strip ${per("strip")} ms, spectrum ${per("spectrum")} ms, decoding the pieces and sharing out ${per("mix")} ms)`);
+    check("the strip is shown and drawn", !shown.hidden && shown.w > 100 && shown.h > 20 && shown.strip > 0 && !!shown.wave,
+      `${shown.w}×${shown.h}${shown.hidden ? ", hidden" : ""}; ${JSON.stringify(shown.wave)}`);
+    const wl = (await evaluate(page, "window.__waveLog")).filter(([h]) => h >= t0 && h <= t1);
+    const shots = await evaluate(page, "window.__waveShots");
+    const slot = (k) => find(k).n % 2; // the songs take turns (player.js mixWave.slot)
+    const alone = (t) => { const p = plan(t); return p.other === 0 && p.tone.filter((x) => x > 0).length === 1 ? p.tone.findIndex((x) => x === 1) : -1; };
+    const solo = wl.filter(([h]) => { const k = alone(h); return k >= 0 && alone(h - 0.3) === k && alone(h + 0.3) === k; });
+    const sref = TONES.map((_, k) => median(solo.filter(([h, m]) => m && alone(h) === k).map(([, m]) => m[3])));
+    const held = wl.filter(([h]) => { const p = plan(h); return p.other === 0 && Math.max(...p.tone) >= 0.5; });
+    check("  it has the sound wherever a tone plays (a reading every 100 ms)", held.length > ((t1 - t0) / 0.1) * 0.5 && held.filter(([, m]) => m).length >= held.length * 0.98,
+      `${held.filter(([, m]) => m).length} of ${held.length} readings`);
+    let off = 0, low = 0, wrong = 0;
+    for (const [h, m] of solo) {
+      if (!m) continue;
+      const k = alone(h), r = sref[k];
+      if (Math.abs(dB(m[3]) - dB(r)) > 1) off++;
+      if (dB(m[3]) < dB(r) - 6) low++;
+      if (m[slot(k)] < 0.95 * m[3] || m[1 - slot(k)] > 0.05 * m[3] || m[2] > 0.05 * m[3]) wrong++;
+    }
+    check("  its output line follows the stream's sound: each tone steady at its level (within 1 dB)", solo.length > 100 && off <= solo.length * 0.02,
+      `${off} of ${solo.length} readings off; the tones at ${sref.map((r) => (r ? dB(r).toFixed(1) + " dB" : "-")).join(", ")}`);
+    check("  no dips where the stream's pieces join", low === 0, `${low} readings 6 dB or more below the tone`);
+    check("  each song alone in its own colour (A and B taking turns)", wrong <= solo.length * 0.02, `${wrong} of ${solo.length} readings in the wrong colour`);
+    // in a crossfade the colours share the output as the songs' fades (and levels) do
+    let xN = 0, xIn = 0, worstX = 0, same = 0;
+    const xJoins = new Set();
+    for (const [h, m] of wl) {
+      if (!m || !(m[3] > 0.01)) continue;
+      const p = plan(h);
+      if (p.other > 0) continue;
+      const on = p.tone.map((x, k) => [x, k]).filter(([x]) => x > 0);
+      if (on.length !== 2 || on.every(([x]) => x > 0.97) || on.some(([, k]) => sref[k] === null)) continue;
+      const [[, a], [, b]] = on, shareA = m[slot(a)] / (m[0] + m[1] + 1e-9);
+      const want = (d) => { const q = plan(h + d), wa = sref[a] * q.tone[a], wb = sref[b] * q.tone[b]; return wa / (wa + wb + 1e-9); };
+      const lo = Math.min(want(-0.08), want(0), want(0.08)) - 0.08, hi = Math.max(want(-0.08), want(0), want(0.08)) + 0.08;
+      const err = shareA < lo ? lo - shareA : shareA > hi ? shareA - hi : 0;
+      xN++;
+      if (err === 0) xIn++;
+      worstX = Math.max(worstX, err);
+      xJoins.add(`${TONES[a]}/${TONES[b]}`);
+      if (slot(a) === slot(b)) same++;
+    }
+    check("  in each crossfade one colour gives way to the other as the fades go (within 0.08 of its share)", xJoins.size >= 4 && xIn >= xN * 0.95 && same === 0,
+      `${xN} readings in ${xJoins.size} crossfades, ${xN ? ((100 * xIn) / xN).toFixed(1) : 0} % within; worst ${worstX.toFixed(2)} off${same ? `; ${same} in one colour` : ""}`);
+    const stacked = shots.filter((s) => s.cols > 0 && s.both >= s.cols * 0.5);
+    check("  and the picture shows both colours stacked in a crossfade", stacked.length >= 3,
+      `${stacked.length} of ${shots.length} pictures; ${shots.slice(0, 6).map((s) => `${s.both}/${s.cols}`).join(", ")}`);
+    // the spectrum: its loudest bar on the tone heard (a second after the tone began alone: the bars fall slowly)
+    const settled = solo.filter(([h]) => alone(h - 1) === alone(h));
+    const onTone = settled.filter(([h, , lit, hz]) => { const f = TONES[alone(h)]; return lit >= 1 && hz && hz[0] - 11 <= f && f <= hz[1] + 11; });
+    check("the spectrum moves with the stream: its loudest bar on the tone heard", settled.length > 100 && onTone.length >= settled.length * 0.95,
+      `${onTone.length} of ${settled.length} readings`);
+  }
   if (VLC) {
     const got = browser.fetched(), ms = got.map(([m]) => m);
     check("VLC fetched every piece in order, none skipped or twice", ms.length >= 20 && ms.every((m, i) => m !== null && m === ms[0] + i),

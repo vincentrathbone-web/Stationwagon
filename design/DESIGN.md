@@ -394,6 +394,11 @@ A scrolling picture of **what goes out** (the wet mix, never the inputs), settle
   a fade starting and ending, the mic going on or off).
 - **Player:** 60 px high, the width of the player window (between the display and the progress
   bar), 10 s shown (5 s either side of now).
+- **The server-mixed stream's page (`?mix=1`, round 91)** plays the stream on a plain `<audio>`, so there is no
+  sound engine to measure: the strip is drawn from the stream's own pieces (decoded on the side about 20 s ahead).
+  The white line is the stream's sound; under it each song in its colour as its share of that sound (its peaks
+  file through its fade), so the stack's top is the line and a crossfade goes from one colour to the other. Left
+  of now solid, the coming seconds dimmed, as above. The spectrum reads the same sound.
 - **Studio:** above the decks, full width, 50 px high to start; a drag handle under it (or the arrow
   keys) sets 30–240 px, and a small round toggle on the left hides it (then it reads "Going out").
   Both are remembered on that computer. 20 s shown. Deck titles and the MIC meter carry a small

@@ -4,7 +4,9 @@
 // held at the same delay (P1's lock), faded against the song decks. Browsers without Web Audio,
 // or ?mode=stream, get the stream alone at the same delay. Under the display, the output strip
 // (outwave.js) shows what goes out: measured left of now, and to the right the coming output, which
-// the player mixes from audio it reads about 20 s ahead. window.SwPlayer exposes state for tests.
+// the player mixes from audio it reads about 20 s ahead. With ?mix=1 (the server-mixed stream, a test) the
+// stream plays alone, and the strip and the spectrum come from its own pieces, decoded on the side (mixWave).
+// window.SwPlayer exposes state for tests.
 // The embed (views/embed.php) runs this same engine (round 60: it played the stream before, with no
 // crossfades); embed.js shows what's on there and hears from it through "sw:player" events.
 (() => {
@@ -157,7 +159,10 @@
         class Keep extends Base {
           load(context, config, callbacks) {
             super.load(context, config, { ...callbacks, onSuccess: (res, stats, ctx, net) => {
-              if (ctx.frag && res.data instanceof ArrayBuffer) ahead.live({ frag: ctx.frag, payload: res.data.slice(0) });
+              if (ctx.frag && res.data instanceof ArrayBuffer && (player.ctx || mixWave.out)) {
+                const d = { frag: ctx.frag, payload: res.data.slice(0) };
+                if (player.ctx) ahead.live(d); else mixWave.piece(d); // ?mix=1: the strip and spectrum come from these
+              }
               callbacks.onSuccess(res, stats, ctx, net);
             } });
           }
@@ -266,6 +271,9 @@
         SwOutWave.meter(ctx, [this.decks[0].gainNode, this.decks[1].gainNode, this.stream.gainNode, this.mix], root.dataset.meter)
           .then((m) => { if (this.ctx === ctx) this.wave = m; else m.stop(); }).catch((e) => this.log("output meter: " + e.message));
         if (strip) strip.start();
+      } else if (MIX_VIEW && window.SwOutWave) {
+        mixWave.reset(true); this.analyser = mixWave.analyser; // the stream's own sound, decoded on the side
+        if (strip) strip.start();
       }
       try {
         for (let i = 0; i < 3; i++) await clock.fetch();
@@ -278,12 +286,12 @@
         setInterval(() => this.tick(), 100),
         setInterval(() => clock.fetch().then(() => this.online()).catch(() => this.offline()), 2000),
         setInterval(() => this.stream && this.stream.lock(), 500),
-        setInterval(() => ahead.tick(), 500),
+        setInterval(() => { ahead.tick(); mixWave.tick(); }, 500),
       ];
       this.setPlaying(true); this.setStatus("Playing");
       // counted as listening while it plays: a ping a minute (assets/listeners.js)
       if (window.SwListeners && !BAR) this.ping = SwListeners.start(BASE, EMBED ? "embed" : "player", (n) => this.setListeners(n), root.dataset.stream || "");
-      if (this.analyser) spectrum.run(); // stream only: no Web Audio, so nothing to measure
+      if (this.analyser) spectrum.run(); // the plain stream alone (?mode=stream, no Web Audio): nothing to measure
     },
 
     /** Stops the sound; `why` goes in the event log (Diagnostics), so a stop nobody asked for can be traced. */
@@ -296,7 +304,7 @@
       this.decks.forEach((d) => d.unload()); this.decks = [];
       if (this.stream) { this.stream.stop(); this.stream = null; }
       if (this.wave) { this.wave.stop(); this.wave = null; }
-      ahead.reset();
+      ahead.reset(); mixWave.reset(false);
       if (strip) strip.stop();
       if (this.ctx) { this.ctx.close().catch(() => {}); this.ctx = null; }
       this.setStatus("Stopped"); this.setPlaying(false);
@@ -515,7 +523,7 @@
           pieces: [...ahead.pieces.values()].filter(Boolean).length, live: [...ahead.pieces.keys()].filter((k) => k.startsWith("live#")).length,
           peaks: [...ahead.marks.values()].filter(Boolean).length,
           bytes: ahead.bytes,
-        } : null,
+        } : mixWave.out ? mixWave.state() : null,
       };
     },
   };
@@ -680,6 +688,231 @@
     },
   };
 
+  // ---- The mixed stream's picture (?mix=1, 2026-12-01) -------------------------------------------
+  // That page plays the stream on a plain <audio>, with no Web Audio in the sound's path, so there is no
+  // sound engine to measure. The strip and the spectrum are worked out from the stream's own pieces
+  // instead: hls.js hands over a copy of each piece (about 20 s before it is heard), decoded on the side
+  // in an OfflineAudioContext (which plays nothing). The output line is that decoded sound; under it, each
+  // song's colour is its share of the sound (its peaks file through its fade, as the look-ahead works out
+  // the coming mix; the fade alone while those aren't held), so a crossfade goes from one colour to the
+  // other. Left of now solid, right of now (already decoded: the coming 20 s) dimmed, as on the two-deck
+  // player. Times count in the timeline's seconds less BASE (small numbers for the 10 ms columns).
+  const Off = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const MIX_VIEW = MIX && !!Off;
+  /** The MPEG audio frames in a piece (after its ID3 tag, if any): [{ off, len }], with their rate and samples a frame. */
+  function mp3Frames(b) {
+    const BR1 = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320], BR2 = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
+    const SR = { 3: [44100, 48000, 32000], 2: [22050, 24000, 16000], 0: [11025, 12000, 8000] };
+    const frames = [];
+    let i = 0, rate = 0, spf = 1152;
+    while (i + 10 <= b.length && b[i] === 0x49 && b[i + 1] === 0x44 && b[i + 2] === 0x33) { // "ID3"
+      i += 10 + (((b[i + 6] & 0x7f) << 21) | ((b[i + 7] & 0x7f) << 14) | ((b[i + 8] & 0x7f) << 7) | (b[i + 9] & 0x7f)) + (b[i + 5] & 0x10 ? 10 : 0);
+    }
+    while (i + 4 <= b.length) {
+      if (b[i] === 0xff && (b[i + 1] & 0xe0) === 0xe0) {
+        const v = (b[i + 1] >> 3) & 3, layer = (b[i + 1] >> 1) & 3, bi = b[i + 2] >> 4, si = (b[i + 2] >> 2) & 3, pad = (b[i + 2] >> 1) & 1;
+        if (v !== 1 && layer === 1 && bi > 0 && bi < 15 && si < 3) {
+          const r = SR[v][si], len = Math.floor(((v === 3 ? 144000 : 72000) * (v === 3 ? BR1 : BR2)[bi]) / r) + pad;
+          if (i + len > b.length) break; // cut short
+          frames.push({ off: i, len }); rate = r; spf = v === 3 ? 1152 : 576; i += len;
+          continue;
+        }
+      }
+      i++; // not a frame here: look for the next one
+    }
+    return { frames, rate, spf };
+  }
+  const decodeOn = (c, buf) => new Promise((ok, bad) => { const p = c.decodeAudioData(buf, ok, bad); if (p && p.catch) p.catch(bad); });
+  /**
+   * What an AnalyserNode set up as SwSpectrum.analyser does it (4096 points, a Blackman window, smoothing 0.5,
+   * −90 to −20 dB), over the samples read(n) gives ({ x, rate }, or null when none are decoded).
+   */
+  function pcmAnalyser(read) {
+    // a real-input FFT: the 4096 samples as 2048 complex ones (each even sample with the odd one after it),
+    // one 2048-point FFT, then the two halves pulled apart: half the work of a 4096-point one
+    const N = 4096, H = N / 2, BITS = 11, win = new Float64Array(N), zr = new Float64Array(H), zi = new Float64Array(H), sm = new Float64Array(H);
+    const rev = new Uint16Array(H), cos = new Float64Array(H), sin = new Float64Array(H), th = new Float64Array(256);
+    // byte b means at least this magnitude: (b / 255) of the way from −90 to −20 dB (a lookup, not a log a bin)
+    for (let b = 0; b < 256; b++) th[b] = Math.pow(10, ((b * 70) / 255 - 90) / 20);
+    for (let i = 0; i < N; i++) win[i] = 0.42 - 0.5 * Math.cos((2 * Math.PI * i) / N) + 0.08 * Math.cos((4 * Math.PI * i) / N);
+    for (let i = 0; i < H; i++) {
+      let r = 0;
+      for (let b = 0; b < BITS; b++) r |= ((i >> b) & 1) << (BITS - 1 - b);
+      rev[i] = r;
+      cos[i] = Math.cos((-2 * Math.PI * i) / N); sin[i] = Math.sin((-2 * Math.PI * i) / N);
+    }
+    const a = {
+      fftSize: N, frequencyBinCount: H, context: { sampleRate: 44100 },
+      getByteFrequencyData(out) {
+        const got = read(N);
+        if (!got) { sm.fill(0); out.fill(0); return; }
+        a.context.sampleRate = got.rate;
+        const x = got.x;
+        for (let n = 0; n < H; n++) { const r = rev[n]; zr[r] = x[2 * n] * win[2 * n]; zi[r] = x[2 * n + 1] * win[2 * n + 1]; }
+        for (let size = 2; size <= H; size <<= 1) {
+          const h = size >> 1, step = N / size; // the twiddle e^(−2πij/size) is at j·N/size in the table
+          for (let s = 0; s < H; s += size) {
+            for (let j = 0, w = 0; j < h; j++, w += step) {
+              const wr = cos[w], wi = sin[w], p = s + j, q = p + h;
+              const tr = zr[q] * wr - zi[q] * wi, ti = zr[q] * wi + zi[q] * wr;
+              zr[q] = zr[p] - tr; zi[q] = zi[p] - ti; zr[p] += tr; zi[p] += ti;
+            }
+          }
+        }
+        const m = Math.min(out.length, H);
+        for (let i = 0; i < m; i++) {
+          const j = i ? H - i : 0, ar = zr[i], ai = zi[i], br = zr[j], bi = zi[j];
+          const er = (ar + br) / 2, ei = (ai - bi) / 2, fr = (ai + bi) / 2, fi = (br - ar) / 2; // the even and odd samples' own spectra
+          const xr = er + cos[i] * fr - sin[i] * fi, xi = ei + cos[i] * fi + sin[i] * fr;
+          sm[i] = 0.5 * sm[i] + 0.5 * (Math.sqrt(xr * xr + xi * xi) / N);
+          const v = sm[i] + 1e-12;
+          if (v < th[1]) { out[i] = 0; continue; }
+          let lo = 1, hi = 255;
+          while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (v >= th[mid]) lo = mid; else hi = mid - 1; }
+          out[i] = lo;
+        }
+      },
+    };
+    return a;
+  }
+  const mixWave = {
+    RATE: 44100, BASE: Math.floor(Date.now() / 1000), out: null, view: null, pcm: [], tails: new Map(), seen: new Set(),
+    dec: null, off: null, offAt: 0, bytes: 0, decoded: 0, failed: 0, buf: null, analyser: null,
+    /** on: a new start (the store ready); off: everything let go. */
+    reset(on) {
+      this.out = on && MIX_VIEW && window.SwOutWave ? new SwOutWave.Columns(1, 60) : null;
+      this.view = null; this.pcm = []; this.tails.clear(); this.seen.clear(); this.off = null;
+    },
+    /** Which colour an entry gets: songs take turns (by their number in the plan, so it holds as the list moves on), live 2. */
+    slot(e) { return e.type === "live" ? 2 : ((e.n % 2) + 2) % 2; },
+    /** The stream time being heard (less BASE): the element's own position, smoothed (it moves in steps). */
+    now() {
+      const s = player.stream, pd = s ? s.playingDate() : null, c = clock.now(), t = performance.now();
+      if (pd !== null && !s.el.paused) {
+        const lag = c - pd, a = Math.min(1, (t - this.offAt) / 700);
+        this.off = this.off === null || Math.abs(lag - this.off) > 0.3 ? lag : this.off + (lag - this.off) * a;
+      }
+      this.offAt = t;
+      return c - (this.off === null ? DELAY : this.off) - this.BASE;
+    },
+    /**
+     * A piece hls.js has loaded: decode a copy. The last frames of the piece before go in front (and are left
+     * out after), since an MP3 frame may lean on the frames before it (its bit reservoir): alone, its first
+     * frames would come out silent.
+     */
+    piece(d) {
+      const f = d.frag;
+      if (!this.out || !f || !f.programDateTime || !d.payload || !d.payload.byteLength || this.seen.has(f.sn)) return;
+      this.seen.add(f.sn);
+      const bytes = new Uint8Array(d.payload), fr = mp3Frames(bytes);
+      if (!fr.frames.length || !fr.rate) return;
+      this.bytes += bytes.byteLength;
+      const first = fr.frames[0], last = fr.frames[fr.frames.length - 1], lead = this.tails.get(f.sn - 1);
+      const tail = fr.frames[Math.max(0, fr.frames.length - 3)];
+      this.tails.set(f.sn, bytes.slice(tail.off, last.off + last.len));
+      for (const k of [...this.tails.keys()]) if (k < f.sn - 3) this.tails.delete(k);
+      const body = bytes.subarray(first.off, last.off + last.len), buf = new Uint8Array((lead ? lead.length : 0) + body.length);
+      if (lead) buf.set(lead);
+      buf.set(body, lead ? lead.length : 0);
+      if (!this.dec) this.dec = new Off(2, 1, this.RATE);
+      const want = Math.round((fr.frames.length * fr.spf * this.RATE) / fr.rate), t0 = f.programDateTime / 1000 - this.BASE, store = this.out;
+      decodeOn(this.dec, buf.buffer).then((b) => {
+        if (this.out !== store) return; // stopped meanwhile
+        const c0 = performance.now(), L = b.getChannelData(0), R = b.numberOfChannels > 1 ? b.getChannelData(1) : L, rate = b.sampleRate;
+        // this piece's own frames are the last `want` samples (a decoder may leave out a first frame it can't use)
+        const keep = Math.min(want, L.length), from = L.length - keep, start = t0 + (want - keep) / rate, S = SwOutWave.STEP;
+        const mono = new Float32Array(keep), pk = new Float32Array(1);
+        let i = Math.floor(start / S), next = (i + 1) * S;
+        for (let s = 0; s < keep; s++) {
+          const t = start + s / rate;
+          if (t >= next) { store.put(i, pk); pk[0] = 0; i = Math.floor(t / S); next = (i + 1) * S; }
+          const x = L[from + s], y = R[from + s], m = Math.max(x < 0 ? -x : x, y < 0 ? -y : y);
+          if (m > pk[0]) pk[0] = m;
+          mono[s] = (x + y) / 2;
+        }
+        store.put(i, pk);
+        this.pcm.push({ t0: start, rate, x: mono });
+        this.decoded++;
+        player.cost.mix += performance.now() - c0;
+      }).catch(() => { this.failed++; });
+    },
+    /** The last n samples (mono) up to now, or null while none are decoded. */
+    samples(n) {
+      const t1 = this.now(), rate = this.RATE, buf = this.buf && this.buf.length === n ? this.buf : (this.buf = new Float32Array(n)), t0 = t1 - n / rate;
+      let any = false;
+      buf.fill(0);
+      for (const p of this.pcm) {
+        if (p.t0 >= t1 || p.t0 + p.x.length / p.rate <= t0) continue;
+        const off = Math.round((t0 - p.t0) * rate);
+        for (let i = Math.max(0, -off), e = Math.min(n, p.x.length - off); i < e; i++) buf[i] = p.x[off + i];
+        any = true;
+      }
+      return any ? { x: buf, rate } : null;
+    },
+    /** Twice a second: each 10 ms of the decoded sound around now, shared out between what is heard in it. */
+    tick() {
+      if (!this.out || !player.on || !window.SwOutWave) return;
+      // a browser's own HLS (an iPhone before iOS 17.1, without hls.js) shows the page no pieces: no strip there,
+      // as on the plain stream's page (the spectrum stays still)
+      if (player.stream && player.stream.native) { if (waveCv) waveCv.hidden = true; return; }
+      const c0 = performance.now(), S = SwOutWave.STEP, now = this.now(), tl = clock.last, list = tl ? tl.entries : [];
+      this.pcm = this.pcm.filter((p) => p.t0 + p.x.length / p.rate > now - 1);
+      if (this.seen.size > 200) { const top = Math.max(...this.seen); for (const sn of [...this.seen]) if (sn < top - 100) this.seen.delete(sn); }
+      for (const url of [...ahead.marks.keys()]) if (!list.some((e) => e.peaks === url)) ahead.marks.delete(url);
+      const i0 = Math.floor((now - 7) / S), n = Math.ceil(30 / S), K = 4, v = new Float32Array(n * K), has = new Uint8Array(n);
+      const t0 = i0 * S + this.BASE, t1 = t0 + n * S, near = [];
+      list.forEach((e, idx) => {
+        const end = e.type === "live" && e.open ? Infinity : e.end + fadeOf(e);
+        if (e.start < t1 && end > t0) near.push({ e, idx, slot: this.slot(e), pk: e.type === "song" && e.peaks ? ahead.peaksOf(e) : null, g: 0, w: 0 });
+      });
+      let last = -Infinity;
+      for (let c = 0; c < n; c++) {
+        const out = this.out.get(i0 + c, 0);
+        if (out === null) continue;
+        has[c] = 1; last = i0 + c; v[c * K + K - 1] = out;
+        if (!(out > 1e-4)) continue;
+        const tc = (i0 + c) * S + this.BASE;
+        let sw = 0, sg = 0, exact = true;
+        for (const s of near) {
+          const g = ahead.gain(list, s.idx, tc + S / 2);
+          s.g = g > 1e-5 ? g : 0; s.w = 0;
+          if (!s.g) continue;
+          sg += s.g;
+          if (!s.pk) { exact = false; continue; }
+          // its own level here (the peaks' columns this one touches: the highest), through its fade
+          const lv = s.pk.lv, ps = s.pk.step, a = (tc - s.e.start) / ps, j0 = Math.max(0, Math.floor(a + 1e-6)), j1 = Math.min(lv.length - 1, Math.ceil(a + S / ps - 1e-6) - 1);
+          for (let j = j0; j <= j1; j++) if (lv[j] > s.w) s.w = lv[j];
+          s.w *= s.g; sw += s.w;
+        }
+        const byLevel = exact && sw > 1e-6, sum = byLevel ? sw : sg;
+        if (!(sum > 0)) continue;
+        for (const s of near) if (s.g) v[c * K + s.slot] += (out * (byLevel ? s.w : s.g)) / sum;
+      }
+      this.view = { i0, n, k: K, v, has, last, get(i, j) { const c = i - this.i0; return c >= 0 && c < this.n && this.has[c] ? this.v[c * this.k + j] : null; } };
+      player.cost.mix += performance.now() - c0;
+    },
+    /** The strip's left of now (drawn solid): the view up to now. */
+    measured() {
+      const v = this.view;
+      if (!v) return null;
+      const ni = Math.floor(this.now() / SwOutWave.STEP);
+      return { k: v.k, last: Math.min(v.last, ni), get: (i, j) => (i <= ni ? v.get(i, j) : null) };
+    },
+    /** Where each entry starts (a handover), in its colour. */
+    marks() {
+      const tl = clock.last;
+      if (!tl) return [];
+      const h = this.now() + this.BASE;
+      return tl.entries.filter((e) => Math.abs(e.start - h) < 8).map((e) => ({ t: e.start - this.BASE, color: COLORS[this.slot(e)] }));
+    },
+    state() {
+      const v = this.view, ni = Math.floor(this.now() / SwOutWave.STEP);
+      return { meter: "the stream's pieces", ahead: v && v.last > ni ? +((v.last - ni) * SwOutWave.STEP).toFixed(1) : 0, pieces: this.pcm.length, live: 0,
+        peaks: [...ahead.marks.values()].filter(Boolean).length, bytes: this.bytes, decoded: this.decoded, failed: this.failed };
+    },
+  };
+  if (MIX_VIEW) mixWave.analyser = pcmAnalyser((n) => mixWave.samples(n));
+
   // ---- The output strip ---------------------------------------------------------------------------
   // where the white line goes: what is heard when the picture is on screen (outwave.js)
   const outNow = () => (window.SwOutWave ? SwOutWave.now(player.ctx) : 0);
@@ -687,7 +920,10 @@
   const COLORS = [], colours = () => COLORS.splice(0, 4, tok("--src-a"), tok("--src-b"), tok("--src-live"), tok("--src-out"));
   colours();
   window.addEventListener("sw:skin", colours); // the viewer changed the look
-  const strip = waveCv && window.SwOutWave && !STREAM_ONLY ? SwOutWave.strip(waveCv, {
+  const strip = waveCv && window.SwOutWave && MIX_VIEW ? SwOutWave.strip(waveCv, {
+    colors: COLORS, measured: () => mixWave.measured(), plan: () => mixWave.view, now: () => mixWave.now(), span: () => 10,
+    cost: (ms) => { player.cost.strip += ms; }, marks: () => mixWave.marks(),
+  }) : waveCv && window.SwOutWave && !STREAM_ONLY ? SwOutWave.strip(waveCv, {
     colors: COLORS,
     measured: () => (player.wave ? player.wave.cols : null),
     plan: () => ahead.plan,
@@ -702,7 +938,7 @@
       return tl.entries.filter((e) => Math.abs(e.start - hNow) < 8).map((e) => ({ t: cNow + (e.start - hNow), color: COLORS[slots.get(key(e))] }));
     },
   }) : null;
-  if (waveCv && STREAM_ONLY) waveCv.hidden = true;
+  if (waveCv && STREAM_ONLY && !MIX_VIEW) waveCv.hidden = true;
   if (strip) strip.draw();
 
   // ---- Screen ----------------------------------------------------------------------------------
@@ -824,10 +1060,13 @@
     // the output strip, for tests: context time now, and the highest peaks (A, B, live, output)
     // measured or planned between two context times
     ctx: () => player.ctx, mixNode: () => player.mix, // for the strip's timing test (round 67)
+    // (with ?mix=1 these count in the timeline's seconds less base(): the strip is drawn from the stream's own pieces)
     wave: {
-      now: () => (player.ctx ? player.ctx.currentTime : null),
-      measured: (t0, t1) => (player.wave ? SwOutWave.range(player.wave.cols, t0, t1) : null),
-      planned: (t0, t1) => (ahead.plan ? SwOutWave.range(ahead.plan, t0, t1) : null),
+      now: () => (player.ctx ? player.ctx.currentTime : mixWave.out ? mixWave.now() : null),
+      measured: (t0, t1) => (player.wave ? SwOutWave.range(player.wave.cols, t0, t1) : mixWave.out ? SwOutWave.range(mixWave.measured(), t0, t1) : null),
+      planned: (t0, t1) => (ahead.plan ? SwOutWave.range(ahead.plan, t0, t1) : mixWave.view ? SwOutWave.range(mixWave.view, t0, t1) : null),
+      base: () => (player.ctx || !mixWave.out ? null : mixWave.BASE),
+      slot: (n) => mixWave.slot({ type: "song", n }), // which colour an entry gets (?mix=1)
     },
   };
 })();

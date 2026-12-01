@@ -8,7 +8,8 @@
 //   - plays the mixed stream in VLC (a player with none of the station's code; its sound recorded to a file): every piece
 //     fetched in order, no errors, no silent dropouts, the recording as long as the pieces it played;
 //   - plays the station page with ?mix=1 in headless Edge: the mixed playlist and its mixed pieces, no dropouts, stalls or
-//     waits, the speed never changed.
+//     waits, the speed never changed; the strip and the spectrum it draws from the stream's pieces (round 91): the sound
+//     left of now, each song alone in its own colour, both colours at each change, the spectrum lit.
 //   node app/tests/mixstream_live_test.mjs https://wordwave.co.za/radio [--minutes 15] [--no-vlc] [--no-page]
 // Both players say "StationwagonTest" in their user agent, so they stay out of the station's listener figures.
 import { spawn, execFileSync } from "node:child_process";
@@ -91,6 +92,19 @@ function recording() {
 }
 
 // ---- Edge: the station page with ?mix=1 (as mixstream_browser_test.mjs) -----------------------------------------------
+// In the page, every 250 ms: the moment just left of the strip's now, what the strip measured there (A, B, live, output)
+// and how many spectrum bars are lit; and each timeline entry seen, with the colour the strip gives it (round 91).
+const PAGE_LOG = `(() => {
+  try { performance.setResourceTimingBufferSize(20000); } catch (_) {}
+  const log = window.__waveLog = [], ents = window.__ents = {};
+  setInterval(() => { try {
+    const w = window.SwPlayer && SwPlayer.wave, b = w && w.base ? w.base() : null;
+    if (b === null) return;
+    const n = w.now(), m = w.measured(n - 0.35, n - 0.15), tl = SwPlayer.timeline();
+    if (tl) for (const e of tl.entries) ents[e.n] = { n: e.n, type: e.type, start: e.start, end: e.end, slot: e.type === "live" ? 2 : w.slot(e.n), title: e.title, play: e.play, peaks: e.peaks || (ents[e.n] && ents[e.n].peaks) || null };
+    log.push([Math.round((n - 0.25 + b) * 1000) / 1000, m ? m.map((x) => Math.round(x * 1000) / 1000) : null, SwPlayer.state().spectrum.lit]);
+  } catch (_) {} }, 250);
+})();`;
 let edge = null, ws = null, id = 0, sid = null;
 const pending = new Map();
 const call = (method, params = {}, sessionId = undefined) => new Promise((ok) => { const i = ++id; pending.set(i, ok); ws.send(JSON.stringify({ id: i, method, params, sessionId })); });
@@ -114,7 +128,7 @@ async function startPage() {
   sid = (await call("Target.attachToTarget", { targetId: t.result.targetId, flatten: true })).result.sessionId;
   await call("Page.enable", {}, sid); await call("Runtime.enable", {}, sid);
   await call("Network.setUserAgentOverride", { userAgent: `${(await call("Browser.getVersion")).result.userAgent} ${UA}` }, sid);
-  await call("Page.addScriptToEvaluateOnNewDocument", { source: "try { performance.setResourceTimingBufferSize(20000); } catch (_) {}" }, sid);
+  await call("Page.addScriptToEvaluateOnNewDocument", { source: PAGE_LOG }, sid);
   await call("Page.navigate", { url: `${base}/?mix=1` }, sid);
   for (let i = 0; i < 30; i++) { if ((await evaluate("typeof SwPlayer").catch(() => "")) === "object") break; await sleep(500); }
   await sleep(2000);
@@ -195,7 +209,8 @@ if (USE_VLC) {
   await sleep(1000);
   stopVlc();
   await sleep(1000);
-  const log = vlcLog(), msnsOf = new Map();
+  // whole lines only: stopping VLC can cut its last line in the middle of an address (2026-12-01)
+  const full = vlcLog(), log = full.slice(0, full.lastIndexOf("\n") + 1), msnsOf = new Map();
   for (const m of log.matchAll(/Segment #(\d+) url=(\S+)/g)) (msnsOf.get(m[2]) || msnsOf.set(m[2], new Set()).get(m[2])).add(Number(m[1]));
   let last = -Infinity;
   const got = [...log.matchAll(/Retrieving (\S+)/g)].map((m) => m[1]).filter((u) => !/stream\.php/.test(u)).map((u) => {
@@ -234,6 +249,56 @@ if (USE_PAGE && sid) {
     check("  no dropouts, stalls or waits", s.drops === 0 && d.stalls === 0 && d.waits === 0 && (d.dropLog || []).length === 0,
       `${s.drops} drops, ${d.stalls} stalls, ${d.waits} waits${(d.dropLog || []).length ? ": " + JSON.stringify(d.dropLog.slice(0, 3)) : ""}`);
     check("  and the stream never changed speed", !!s.stream && s.stream.rate === 1, s.stream ? String(s.stream.rate) : `no stream: ${JSON.stringify({ on: s.on, mode: s.mode, status: s.status, events: (s.events || []).slice(-6) })}`);
+    // the strip and the spectrum, drawn from the stream's own pieces (round 91)
+    const shown = await evaluate("(() => { const c = document.getElementById('lpWave'); return { hidden: c.hidden, w: c.clientWidth, h: c.clientHeight }; })()");
+    const wl = (await evaluate("window.__waveLog")).slice(120); // after its first 30 s (joining, holding the delay)
+    const ents = Object.values(await evaluate("window.__ents")).sort((a, b) => a.start - b.start);
+    const w = s.wave || {};
+    check("the strip is shown and drawn from the stream's pieces", !shown.hidden && shown.w > 100 && w.decoded > 10 && w.failed === 0, `${shown.w}×${shown.h}; ${JSON.stringify(w)}`);
+    const held = wl.filter(([, m]) => m), sound = held.filter(([, m]) => m[3] > 0.001);
+    check("  it has the sound left of now (a reading every 250 ms)", wl.length > MINUTES * 200 && held.length >= wl.length * 0.98 && sound.length >= wl.length * 0.9,
+      `${held.length} of ${wl.length} readings, ${sound.length} with sound`);
+    // a song heard alone (10 s after it began, up to 1 s before the next): its own colour
+    let alone = 0, own = 0;
+    for (const [h, m] of sound) {
+      const e = ents.find((x) => x.type === "song" && x.start + 10 <= h && h <= x.end - 1);
+      if (!e) continue;
+      alone++;
+      if (m[e.slot] >= 0.9 * (m[0] + m[1] + m[2])) own++;
+    }
+    check("  each song alone in its own colour", alone > MINUTES * 100 && own >= alone * 0.95, `${own} of ${alone} readings`);
+    // each change: in its first 2 s both colours show (the one before giving way)
+    const t0 = wl.length ? wl[0][0] : Infinity, t1 = wl.length ? wl[wl.length - 1][0] : -Infinity;
+    const changes = ents.filter((e, i) => i > 0 && e.start > t0 + 2 && e.start < t1 - 3 && Math.abs(ents[i - 1].end - e.start) < 0.1).map((e) => [ents[ents.indexOf(e) - 1], e]);
+    // ...where the song before still sounds there: the planner moves on where a song goes quiet for good (below the
+    // station's silence level, −40 dB by default) and that quiet end plays on under the next, so there the next colour
+    // alone is right (WordWave 2026-12-01: Grace Upon Grace into All I Need). Its own level from its peaks file.
+    const tails = await evaluate(`(async () => {
+      const top = async (url, from, to) => { try { const pk = SwOutWave.peaksFrom(await (await fetch(url)).arrayBuffer()); if (!pk) return null;
+        let m = 0; for (let j = Math.max(0, Math.floor(from / pk.step)); j < Math.min(pk.lv.length, Math.ceil(to / pk.step)); j++) m = Math.max(m, pk.lv[j]); return m; } catch (_) { return null; } };
+      const out = [];
+      for (const a of ${JSON.stringify(changes.map(([a]) => ({ peaks: a.peaks, play: a.play })))}) out.push(a.peaks && a.play ? await top(a.peaks, a.play, a.play + 2) : null);
+      return out;
+    })()`);
+    const dB = (x) => (x > 0 ? (20 * Math.log10(x)).toFixed(0) + " dB" : "silent");
+    // in the first 2 s of b: the most both colours had at once (each as a share of the line), and the most b had
+    const firstTwo = (b) => sound.filter(([h]) => h >= b.start && h <= b.start + 2);
+    const ch = changes.map(([a, b], i) => ({ a, b, tail: tails[i],
+      both: Math.max(0, ...firstTwo(b).map(([, m]) => Math.min(m[a.slot], m[b.slot]) / m[3])),
+      next: Math.max(0, ...firstTwo(b).map(([, m]) => m[b.slot] / m[3])) }));
+    for (const c of ch) {
+      c.sounding = !(c.tail !== null && c.tail < 0.02); // −34 dB: clearly above the silence level
+      c.ok = c.a.slot !== c.b.slot && (c.sounding ? c.both > 0.05 : c.next > 0.05);
+    }
+    const sounding = ch.filter((c) => c.sounding), quiet = ch.filter((c) => !c.sounding), missed = ch.filter((c) => !c.ok);
+    const say = (c) => `${c.a.title} (${dB(c.tail)}, slot ${c.a.slot}) into ${c.b.title} (slot ${c.b.slot}): both at most ${c.both.toFixed(3)}, the next ${c.next.toFixed(3)}`;
+    check("  at each change one colour gives way to the next (both seen in its first 2 s where the song before still sounds)",
+      changes.length >= Math.min(3, MINUTES / 5) && sounding.length >= 1 && !missed.length,
+      `${sounding.filter((c) => c.ok).length} of ${sounding.length} with the song before still sounding`
+      + (quiet.length ? `; ${quiet.filter((c) => c.ok).length} of ${quiet.length} after a song that had gone quiet, the next colour shown (${quiet.map(say).join("; ")})` : "")
+      + (missed.length ? `; missed: ${missed.map(say).join("; ")}` : ""));
+    const lit = sound.filter(([, , n]) => n >= 1);
+    check("the spectrum moves with the stream", lit.length >= sound.length * 0.95, `${lit.length} of ${sound.length} readings with bars lit`);
   } catch (ex) {
     check("the page answered", false, ex.message);
   }

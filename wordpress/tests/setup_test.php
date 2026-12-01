@@ -172,8 +172,15 @@ try {
     wp('option delete stationwagon_station', true);
     $out = wp('plugin install ' . escapeshellarg($zip) . ' --force --activate');
     check('installs from its zip and activates', str_contains($out, 'activated') || str_contains($out, 'Success'), $out);
-    $login = http('POST', "$site/wp-login.php", ['log' => $wpUser, 'pwd' => $wpPass, 'wp-submit' => 'Log In', 'testcookie' => '1'], [CURLOPT_COOKIE => 'wordpress_test_cookie=WP%20Cookie%20check']);
-    check('signed in to wp-admin', str_contains($login['url'], '/wp-admin'), $login['url']);
+    // Right after the plugin is swapped the first sign-in was once turned back (2026-12-01, nothing in the PHP log): a few tries
+    for ($try = 1; $try <= 5; $try++) {
+        $login = http('POST', "$site/wp-login.php", ['log' => $wpUser, 'pwd' => $wpPass, 'wp-submit' => 'Log In', 'testcookie' => '1'], [CURLOPT_COOKIE => 'wordpress_test_cookie=WP%20Cookie%20check']);
+        if (str_contains($login['url'], '/wp-admin')) {
+            break;
+        }
+        sleep(2);
+    }
+    check('signed in to wp-admin', str_contains($login['url'], '/wp-admin'), $login['url'] . ($try > 1 ? " (try $try)" : ''));
     // WordPress is in maintenance mode for a moment while a plugin is replaced
     for ($i = 0; $i < 30 && str_contains(($wiz = http('GET', $page))['body'], '<title>Maintenance'); $i++) {
         sleep(1);
@@ -319,19 +326,37 @@ try {
     check('a folder with a working station in it is never reused', str_contains(text($taken['body']), 'already has other files'), text(between($taken['body'], 'notice-error', '</div>')));
     setOption($opt);
 
-    echo "A: updating the plugin updates the station\n";
+    echo "A: an older app in the plugin never replaces the station\n";
+    // WordWave on 2026-12-01: the plugin bundled 0.9.7-dev, its note said 0.9.1-dev, the station ran 0.9.25-dev.
     $pluginDir = wp('plugin path stationwagon --dir');
     $versionFile = "$pluginDir/app.version";
     $real = trim((string) file_get_contents($versionFile));
-    file_put_contents($versionFile, "$real-next\n");
+    $running = trim((string) file_get_contents("$abspath/$run-a/VERSION"));
+    $stale = stationOption();
+    $stale['version'] = '0.0.1-dev';
+    setOption($stale);
+    file_put_contents($versionFile, "0.0.2-dev\n");
+    file_put_contents("$abspath/$run-a/newer-file.php", '<?php // only in the newer version it runs');
+    $kept = http('GET', $page);
+    check('the next admin page leaves it alone', !str_contains(text($kept['body']), 'updated to version'), text(between($kept['body'], 'notice', '</div>')));
+    check('its code and version stay as they were', is_file("$abspath/$run-a/newer-file.php") && trim((string) file_get_contents("$abspath/$run-a/VERSION")) === $running);
+    check('and the plugin notes the version it really runs', (stationOption()['version'] ?? '') === $running, json_encode(stationOption()['version'] ?? null));
+    file_put_contents($versionFile, "$real\n");
+    $same = http('GET', $page);
+    check('the same version is no update either', !str_contains(text($same['body']), 'updated to version') && is_file("$abspath/$run-a/newer-file.php"));
+    unlink("$abspath/$run-a/newer-file.php");
+
+    echo "A: updating the plugin updates the station\n";
+    $next = preg_replace_callback('/(\d+)(\D*)$/', fn($m) => ($m[1] + 1) . $m[2], $real);
+    file_put_contents($versionFile, "$next\n");
     file_put_contents("$abspath/$run-a/old-file.php", '<?php // from an older version');
     file_put_contents("$abspath/$run-a/storage/media/keep.txt", 'a song');
     $cfgBefore = md5_file("$abspath/$run-a/config.local.php");
     $after = http('GET', $page);
-    check('the next admin page says the station was updated', str_contains(text($after['body']), "updated to version $real-next"), text(between($after['body'], 'notice', '</div>')));
+    check('the next admin page says the station was updated', str_contains(text($after['body']), "updated to version $next"), text(between($after['body'], 'notice', '</div>')));
     check('old code removed, songs and settings kept', !is_file("$abspath/$run-a/old-file.php") && is_file("$abspath/$run-a/storage/media/keep.txt")
         && md5_file("$abspath/$run-a/config.local.php") === $cfgBefore && is_file("$abspath/$run-a/src/Jobs.php"));
-    check('and it still plays', http('GET', $url)['code'] === 200 && (stationOption()['version'] ?? '') === "$real-next");
+    check('and it still plays', http('GET', $url)['code'] === 200 && (stationOption()['version'] ?? '') === $next);
     file_put_contents($versionFile, "$real\n");
     http('GET', $page);
 
