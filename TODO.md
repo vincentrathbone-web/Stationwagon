@@ -15,10 +15,10 @@ Who does it: **(Claude)** an agent session can do it alone; **(you)** needs you;
       now points at this list (`85fe8e9`).
 
 ## 2. Safety first: both stations
-- [ ] **Back up both Android release keys** off this PC (password manager plus a USB stick or cloud vault): the
+- [x] **Back up both Android release keys** (done 2026-12-02, with the Stationwagon studio apps' keys too, in a private signing-keys repository on GitHub; new keys go there as well) off this PC (password manager plus a USB stick or cloud vault): the
       WordWave and the Gansbaai `.jks` files and their password files. Losing one means that app can never be
       updated again. **(you)**
-- [ ] Delete old server backups once you are happy (database dumps and code backups from November and
+- [x] Delete old server backups (done 2026-12-02: all of them in both stations' home folders, the user's choice; both sites checked after) (database dumps and code backups from November and
       1 December; each handover lists them). **(Claude, with your OK)**
 
 ## 3. Stationwagon: unfinished rounds
