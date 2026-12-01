@@ -22,7 +22,9 @@
   const DELAY = Number(root.dataset.delay) || 20;      // seconds behind the server clock
   const $ = (id) => document.getElementById(id);
   const Ctx = window.AudioContext || window.webkitAudioContext;
-  const STREAM_ONLY = !Ctx || new URLSearchParams(location.search).get("mode") === "stream";
+  // ?mix=1 (2026-12-01, a test): the stream alone, with its crossfades mixed on the server (src/MixStream.php)
+  const MIX = new URLSearchParams(location.search).get("mix") === "1";
+  const STREAM_ONLY = !Ctx || MIX || new URLSearchParams(location.search).get("mode") === "stream";
 
   const fmt = (s) => {
     if (!isFinite(s)) return "–";
@@ -144,7 +146,8 @@
     async start() {
       if (this.active) return;
       this.active = true; this.locked = false; this.settled = false;
-      const url = BASE + "api/stream.php" + (STREAM ? "?stream=" + STREAM : "");
+      const q = [STREAM ? "stream=" + STREAM : "", MIX && STREAM_ONLY ? "mix=1" : ""].filter(Boolean).join("&");
+      const url = BASE + "api/stream.php" + (q ? "?" + q : "");
       if (!window.Hls) await loadScript(BASE + "assets/vendor/hls.min.js").catch(() => null);
       if (!this.active) return;
       if (window.Hls && Hls.isSupported()) {

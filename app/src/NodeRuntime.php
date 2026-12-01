@@ -110,6 +110,9 @@ final class NodeRuntime
         if (!self::canStartPrograms()) {
             return [-1, '', 'This server doesn’t let PHP start programs (proc_open is turned off).'];
         }
+        if (self::isWindows()) {
+            return self::runWithFiles($cmd, $timeout);
+        }
         $p = @proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, null, ['bypass_shell' => true]);
         if (!is_resource($p)) {
             return [-1, '', 'The program couldn’t be started.'];
@@ -136,6 +139,50 @@ final class NodeRuntime
                 fclose($pipes[1]);
                 fclose($pipes[2]);
                 proc_close($p);
+                return [-2, $out, $err . "\nStopped after {$timeout} s."];
+            }
+            usleep(50000);
+        }
+    }
+
+    /**
+     * run() on Windows: a pipe from a program there can't be read without waiting (PHP ignores non-blocking on it), so
+     * reading would wait for the program to end and the time limit would never come (found 2026-12-01: a hung Node held
+     * a playlist request its full 30 s). Its output goes to two temporary files instead, read when it ends or is stopped.
+     * @param list<string> $cmd
+     * @return array{0:int,1:string,2:string}
+     */
+    private static function runWithFiles(array $cmd, int $timeout): array
+    {
+        $o = tempnam(sys_get_temp_dir(), 'swo');
+        $e = tempnam(sys_get_temp_dir(), 'swe');
+        if ($o === false || $e === false) {
+            return [-1, '', 'No room for the program’s output.'];
+        }
+        $read = static function () use ($o, $e): array {
+            $r = [(string) @file_get_contents($o), (string) @file_get_contents($e)];
+            @unlink($o);
+            @unlink($e);
+            return $r;
+        };
+        $p = @proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['file', $o, 'w'], 2 => ['file', $e, 'w']], $pipes, null, null, ['bypass_shell' => true]);
+        if (!is_resource($p)) {
+            $read();
+            return [-1, '', 'The program couldn’t be started.'];
+        }
+        fclose($pipes[0]);
+        $end = microtime(true) + $timeout;
+        while (true) {
+            $st = proc_get_status($p);
+            if (!$st['running']) {
+                proc_close($p);
+                [$out, $err] = $read();
+                return [(int) $st['exitcode'], $out, $err];
+            }
+            if (microtime(true) > $end) {
+                proc_terminate($p, 9);
+                proc_close($p);
+                [$out, $err] = $read();
                 return [-2, $out, $err . "\nStopped after {$timeout} s."];
             }
             usleep(50000);

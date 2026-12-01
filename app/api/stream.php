@@ -4,7 +4,7 @@
 // many listeners), browsers always ask again. The Cloudflare Cache Rule matches */api/stream.php*.
 declare(strict_types=1);
 require __DIR__ . '/../src/bootstrap.php';
-use Stationwagon\{Config, Jobs, Planner, Stream};
+use Stationwagon\{Config, Jobs, MixStream, Planner, Stream};
 
 header('Content-Type: application/vnd.apple.mpegurl');
 header('Access-Control-Allow-Origin: *');
@@ -15,7 +15,10 @@ if (!Config::isInstalled()) {
 }
 Jobs::afterVisit(); // the background jobs, when due, once this answer is out
 try {
-    $out = Stream::playlist(Planner::forRequest(false), microtime(true));
+    // ?mix=1: the server-mixed stream (2026-12-01, a test: crossfades mixed on the server, src/MixStream.php)
+    $out = ($_GET['mix'] ?? '') === '1'
+        ? (new MixStream(Planner::forRequest(false), SW_ROOT))->playlist(microtime(true))
+        : Stream::playlist(Planner::forRequest(false), microtime(true));
 } catch (Throwable $ex) {
     error_log('Stationwagon stream: ' . $ex);
     $out = ['status' => 503, 'body' => "#EXTM3U\n# The station is busy. Try again.\n"];

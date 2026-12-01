@@ -1319,10 +1319,10 @@ try {
         // Sound & safety (the station's own values are put back in the cleanup)
         $origSettings = $db->run('SELECT settings FROM ' . $db->table('stations') . ' WHERE id = ?', [$stationId])->fetchColumn();
         $r = $m->go('manage/sound');
-        check('Sound & safety opens with eleven sliders and eleven choices', $r['status'] === 200 && substr_count($r['body'], 'type="range"') === 11 && substr_count($r['body'], '<select id="f-') === 11, (string) $r['status']);
+        check('Sound & safety opens with thirteen sliders and eleven choices', $r['status'] === 200 && substr_count($r['body'], 'type="range"') === 13 && substr_count($r['body'], '<select id="f-') === 11, (string) $r['status']);
         check('  the last is the station’s look (round 83): Green, Hi-fi and Ocean', preg_match('~<select id="f-look" name="look">\s*<option value="green"[^>]*>Green: [^<]+</option>\s*<option value="hifi"[^>]*>Hi-fi: [^<]+</option>\s*<option value="ocean"[^>]*>Ocean: [^<]+</option>~', $r['body']) === 1);
         check('with the fade shape preview, the MB an hour and the listener delay', str_contains($r['body'], 'id="fadeCurve"') && str_contains($r['body'], 'fades.js') && str_contains($r['body'], '192 kbps · 86 MB an hour') && preg_match('/About \d+ s/', $r['body']) === 1);
-        $values = ['csrf' => $csrf, 'crossfade_seconds' => '5', 'ads_crossfade_seconds' => '1.5', 'jingles_crossfade_seconds' => '1', 'fade_shape' => 's_curve', 'skip_fade_seconds' => '1.5', 'live_fade_seconds' => '4', 'duck_db' => '-10',
+        $values = ['csrf' => $csrf, 'crossfade_seconds' => '5', 'ads_crossfade_seconds' => '1.5', 'ads_crossfade_after_seconds' => '2', 'jingles_crossfade_seconds' => '1', 'jingles_crossfade_after_seconds' => '0.5', 'fade_shape' => 's_curve', 'skip_fade_seconds' => '1.5', 'live_fade_seconds' => '4', 'duck_db' => '-10',
             'live_timeout_seconds' => '10', 'rejoin_minutes' => '5', 'silence_db' => '-50', 'recent_tracks' => '3', 'ratings_influence' => '0', 'prep_master' => (string) (int) $keepMaster, 'prep_level' => (string) (int) $keepLevel, 'prep_target' => (string) $keepTarget, 'live_kbps' => '160', 'prep_kbps' => '256',
             'prep_rate' => '44100', 'prep_precision' => '32', 'prep_dither' => '1', 'prep_quality' => '9'];
         $r = $m->go('manage/sound', ['fade_shape' => 'wobbly'] + $values);
@@ -1332,8 +1332,10 @@ try {
         check('a crossfade of 99 s is refused', $flashed($p, 'Not saved: Crossfade between songs: choose 0 to 12 s.') && str_contains($p['body'], 'value="99"'));
         $r = $m->go('manage/sound', $values);
         check('good values are saved', $flashed($after($m, $r), 'Saved. New settings apply from the next song.'));
-        check('  and the crossfade for ads is saved, apart from the songs’ own', (float) Stationwagon\Planner::settings($db->run('SELECT * FROM ' . $db->table('stations') . ' WHERE id = ?', [$stationId])->fetch())['ads_crossfade_seconds'] === 1.5
-            && (float) Stationwagon\Planner::settings($db->run('SELECT * FROM ' . $db->table('stations') . ' WHERE id = ?', [$stationId])->fetch())['crossfade_seconds'] === 5.0);
+        $saved = Stationwagon\Planner::settings($db->run('SELECT * FROM ' . $db->table('stations') . ' WHERE id = ?', [$stationId])->fetch());
+        check('  and the crossfades into and out of ads and jingles are saved, apart from the songs’ own (round 89)', (float) $saved['ads_crossfade_seconds'] === 1.5
+            && (float) $saved['ads_crossfade_after_seconds'] === 2.0 && (float) $saved['jingles_crossfade_seconds'] === 1.0 && (float) $saved['jingles_crossfade_after_seconds'] === 0.5
+            && (float) $saved['crossfade_seconds'] === 5.0);
         $r = $m->go('manage/sound', ['prep_target' => '-11.2'] + $values);
         check('a loudness target that isn’t a half dB step, or isn’t between −23 and −8, is refused', $flashed($after($m, $r), 'Loudness target: choose -23 to -8 LUFS in steps of 0.5.') && $prepAll()[2] === $keepTarget
             && str_contains($m->go('manage/sound', ['prep_target' => '-7'] + $values)['body'], '') && $prepAll()[2] === $keepTarget);

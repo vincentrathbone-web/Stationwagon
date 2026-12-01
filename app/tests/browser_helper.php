@@ -22,6 +22,9 @@
 //   php browser_helper.php lib-clean        (every "Web Test Lib" song, and their art)
 //   php browser_helper.php rate-fixture "<mp3>|<title>" ...  -> the songs imported, in order in a "[ww-test] Rate switch" playlist that a block plays from now: {ids, playlist, block, tracks}
 //   php browser_helper.php rate-fixture-clean                 (the block, the playlist and the "[ww-test] Rate" songs)
+//   php browser_helper.php mix-fixture "<mp3>|<title>" ...   the same in a "[ww-test] Mix stream" playlist (the server-mixed stream's test);  mix-fixture-clean
+//   php browser_helper.php mix-skip                          -> the studio's Skip, now
+//   php browser_helper.php mix-state [<since unix time>]     -> {segs, regions, runs}: the server-mixed stream's pieces, regions and the mixer's runs
 //   php browser_helper.php live-start <title> -> {"public_id", "start"}
 //   php browser_helper.php live-piece <public id> <seq> <mp3 file> [<seconds> | auto]
 //   php browser_helper.php live-end <public id>
@@ -43,9 +46,51 @@
 //   php browser_helper.php podcast-min <seconds | default>          -> the shortest show made into an episode, before
 declare(strict_types=1);
 require __DIR__ . '/../src/bootstrap.php';
-use Stationwagon\{Db, Library, NodeRuntime, Notes, Peaks, Planner, Playlists, Podcast, PrepQueue, Schedule, Slides, StationSettings, Verse};
+use Stationwagon\{Db, Library, MixStream, NodeRuntime, Notes, Peaks, Planner, Playlists, Podcast, PrepQueue, Schedule, Slides, StationSettings, Verse};
 
 const PHONE_DJ = 'stationwagon-phone-test@example.test';
+
+/** Songs (paths "<mp3>|<title>") imported, in order in a playlist of that name, which an all-hour block plays from now */
+function tone_fixture(Db $db, array $station, Planner $planner, string $name, string $artist, array $files): array
+{
+    $lib = new Library($db, $station, SW_ROOT);
+    $ids = [];
+    foreach ($files as $spec) {
+        [$path, $title] = explode('|', $spec, 2);
+        $ids[] = $lib->import($path, $title, $artist, basename($path))['id'];
+    }
+    $lists = new Playlists($db, $station);
+    [$pl] = $lists->create($name, 'in_order');
+    $lists->add((int) $pl, $ids);
+    $tz = new DateTimeZone($station['timezone'] ?: 'UTC');
+    $at = fn(int $plus) => (new DateTimeImmutable('now', $tz))->modify("+$plus minutes")->format('H:i');
+    [$block, $err] = (new Schedule($db, $station))->add(['title' => $name, 'kind' => 'playlist', 'playlist_id' => $pl, 'days' => [1, 2, 4, 8, 16, 32, 64],
+        'start' => $at(-2), 'end' => $at(58)]);
+    $planner->replan(microtime(true));
+    $tracks = $db->run('SELECT id, title, duration_s, file FROM ' . $db->table('tracks') . ' WHERE id IN (' . implode(',', array_map('intval', $ids)) . ')')->fetchAll();
+    return ['ids' => $ids, 'playlist' => $pl, 'block' => $block, 'error' => $err, 'tracks' => $tracks];
+}
+
+/** The block, the playlist and the songs (titles LIKE $like) of tone_fixture; how many songs */
+function tone_fixture_clean(Db $db, array $station, Planner $planner, string $name, string $like): int
+{
+    $n = 0;
+    foreach ($db->run('SELECT id FROM ' . $db->table('schedule') . ' WHERE station_id = ? AND title = ?', [$station['id'], $name])->fetchAll(PDO::FETCH_COLUMN) as $b) {
+        (new Schedule($db, $station))->delete((int) $b);
+    }
+    foreach ($db->run('SELECT id FROM ' . $db->table('playlists') . ' WHERE station_id = ? AND name = ?', [$station['id'], $name])->fetchAll(PDO::FETCH_COLUMN) as $p) {
+        (new Playlists($db, $station))->delete((int) $p);
+    }
+    $lib = new Library($db, $station, SW_ROOT);
+    foreach ($db->run('SELECT id FROM ' . $db->table('tracks') . ' WHERE station_id = ? AND (title LIKE ? OR title LIKE ?)', [$station['id'], $like, '[test] ' . $like])->fetchAll(PDO::FETCH_COLUMN) as $id) {
+        if ($lib->delete((int) $id, $planner, microtime(true)) !== null) {
+            $db->run('UPDATE ' . $db->table('tracks') . " SET status = 'error', title = CONCAT('[test] ', title) WHERE id = ? AND title NOT LIKE '[test] %'", [$id]); // on air now: hidden, removed by the next run
+        }
+        $n++;
+    }
+    $planner->replan(microtime(true));
+    return $n;
+}
 
 $db = Db::fromConfig();
 $planner = Planner::forFirstStation();
@@ -201,43 +246,40 @@ if ($cmd === 'manager') {
     array_map('unlink', glob("$dir/*.mp3") ?: []);
     @rmdir($dir);
     echo json_encode(['ids' => $ids, 'tagged' => $tagged]);
-} elseif ($cmd === 'rate-fixture') {
-    // round 51: songs at 44.1 and 48 kHz one after another. The MP3s (paths) are imported with the titles
-    // given, put in order in a "[ww-test] Rate switch" playlist, and an all-hour block plays it from now.
-    $files = array_slice($argv, 2);
-    $lib = new Library($db, $station, SW_ROOT);
-    $ids = [];
-    foreach ($files as $i => $spec) {
-        [$path, $title] = explode('|', $spec, 2);
-        $ids[] = $lib->import($path, $title, 'Rate Tester', basename($path))['id'];
-    }
-    $lists = new Playlists($db, $station);
-    [$pl] = $lists->create('[ww-test] Rate switch', 'in_order');
-    $lists->add((int) $pl, $ids);
-    $tz = new DateTimeZone($station['timezone'] ?: 'UTC');
-    $at = fn(int $plus) => (new DateTimeImmutable('now', $tz))->modify("+$plus minutes")->format('H:i');
-    [$block, $err] = (new Schedule($db, $station))->add(['title' => '[ww-test] Rate switch', 'kind' => 'playlist', 'playlist_id' => $pl, 'days' => [1, 2, 4, 8, 16, 32, 64],
-        'start' => $at(-2), 'end' => $at(58)]);
-    $planner->replan(microtime(true));
-    $tracks = $db->run('SELECT id, title, duration_s, file FROM ' . $db->table('tracks') . ' WHERE id IN (' . implode(',', array_map('intval', $ids)) . ')')->fetchAll();
-    echo json_encode(['ids' => $ids, 'playlist' => $pl, 'block' => $block, 'error' => $err, 'tracks' => $tracks]);
-} elseif ($cmd === 'rate-fixture-clean') {
-    $n = 0;
-    foreach ($db->run('SELECT id FROM ' . $db->table('schedule') . " WHERE station_id = ? AND title = '[ww-test] Rate switch'", [$station['id']])->fetchAll(PDO::FETCH_COLUMN) as $b) {
-        (new Schedule($db, $station))->delete((int) $b);
-    }
-    foreach ($db->run('SELECT id FROM ' . $db->table('playlists') . " WHERE station_id = ? AND name = '[ww-test] Rate switch'", [$station['id']])->fetchAll(PDO::FETCH_COLUMN) as $p) {
-        (new Playlists($db, $station))->delete((int) $p);
-    }
-    $lib = new Library($db, $station, SW_ROOT);
-    foreach ($db->run('SELECT id FROM ' . $db->table('tracks') . " WHERE station_id = ? AND (title LIKE '[ww-test] Rate %' OR title LIKE '[test] [ww-test] Rate %')", [$station['id']])->fetchAll(PDO::FETCH_COLUMN) as $id) {
-        if ($lib->delete((int) $id, $planner, microtime(true)) !== null) {
-            $db->run('UPDATE ' . $db->table('tracks') . " SET status = 'error', title = CONCAT('[test] ', title) WHERE id = ? AND title NOT LIKE '[test] %'", [$id]); // on air now: hidden, removed by the next run
+} elseif ($cmd === 'rate-fixture' || $cmd === 'mix-fixture') {
+    // round 51: songs at 44.1 and 48 kHz one after another; 2026-12-01: tone songs for the server-mixed stream.
+    // The MP3s (paths) are imported with the titles given, put in order in a playlist, and an all-hour block plays it from now.
+    [$name, $artist] = $cmd === 'rate-fixture' ? ['[ww-test] Rate switch', 'Rate Tester'] : ['[ww-test] Mix stream', 'Mix Tester'];
+    echo json_encode(tone_fixture($db, $station, $planner, $name, $artist, array_slice($argv, 2)));
+} elseif ($cmd === 'rate-fixture-clean' || $cmd === 'mix-fixture-clean') {
+    echo json_encode(['cleaned' => $cmd === 'rate-fixture-clean'
+        ? tone_fixture_clean($db, $station, $planner, '[ww-test] Rate switch', '[ww-test] Rate %')
+        : tone_fixture_clean($db, $station, $planner, '[ww-test] Mix stream', '[ww-test] Mix %')]);
+} elseif ($cmd === 'mix-skip') {
+    // the studio's Skip, now
+    echo json_encode($planner->skip(microtime(true)));
+} elseif ($cmd === 'mix-state') {
+    // the server-mixed stream (src/MixStream.php): its pieces as published (mixed or stored), its regions (mixed 'm' or
+    // stored 'f'; the state keeps the last 200), the crossfades in today's plan between <unix time> and now with what
+    // became of each ('m', 'f' or null: not listed yet), and the mixer's runs since then
+    $dir = MixStream::dir(SW_ROOT);
+    $state = json_decode((string) @file_get_contents($dir . '/state-' . $station['id'] . '.json'), true) ?: ['segs' => [], 'regions' => []];
+    $since = (float) ($argv[2] ?? 0);
+    $runs = [];
+    foreach (is_file($dir . '/stats.log') ? file($dir . '/stats.log', FILE_IGNORE_NEW_LINES) : [] as $line) {
+        $r = json_decode($line, true);
+        if (is_array($r) && ($r['at'] ?? 0) >= $since) {
+            $runs[] = $r;
         }
-        $n++;
     }
-    $planner->replan(microtime(true));
-    echo json_encode(['cleaned' => $n]);
+    $window = [];
+    $now = microtime(true);
+    foreach ((new MixStream($planner, SW_ROOT))->layout($planner->entries($since))['regions'] as $r) {
+        if ($r['start'] >= $since && $r['start'] < $now - MixStream::LAG_SECONDS) {
+            $window[$r['id']] = $state['regions'][$r['id']] ?? null;
+        }
+    }
+    echo json_encode(['segs' => $state['segs'], 'regions' => $state['regions'], 'window' => $window, 'runs' => $runs]);
 } elseif ($cmd === 'lib-info') {
     $r = (new Library($db, $station, SW_ROOT))->get((int) ($argv[2] ?? 0));
     echo json_encode($r ? ['title' => $r['title'], 'artist' => $r['artist'], 'album' => $r['album'], 'art' => $r['art'], 'rating' => $r['rating'] === null ? null : (int) $r['rating'], 'rights' => $r['rights'] === null ? null : json_decode($r['rights'], true)] : null);

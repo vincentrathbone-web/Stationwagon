@@ -13,7 +13,7 @@ if (PHP_VERSION_ID < 80100) {
 }
 
 require __DIR__ . '/../src/bootstrap.php';
-use Stationwagon\{Config, Db, Peaks, PrepQueue, Schema};
+use Stationwagon\{Config, Db, MixStream, Peaks, PrepQueue, Schema};
 
 if (!Config::isInstalled()) {
     exit(0);
@@ -28,4 +28,12 @@ PrepQueue::work($db, SW_ROOT, null, static function (string $line): void {
 });
 foreach (Peaks::fill($db, SW_ROOT) as $line) {
     echo gmdate('H:i:s'), ' ', $line, "\n";
+}
+// the server-mixed stream's coming crossfades (2026-12-01, a test; only while someone listens to it: src/MixStream.php)
+try {
+    foreach (MixStream::fillWanted($db, SW_ROOT) as $line) {
+        echo gmdate('H:i:s'), ' ', $line, "\n";
+    }
+} catch (Throwable $ex) {
+    echo gmdate('H:i:s'), ' Mixed stream: ', $ex->getMessage(), "\n";
 }

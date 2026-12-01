@@ -47,8 +47,9 @@ function mp3(parts, title, kbps = 128, RATE = 44100) {
   const n = parts.reduce((s, [, sec]) => s + Math.round(sec * RATE), 0);
   const l = new Int16Array(n), r = new Int16Array(n);
   let i = 0;
-  for (const [amp, sec] of parts) for (let k = 0, m = Math.round(sec * RATE); k < m; k++, i++) {
-    l[i] = Math.round(amp * 32767 * Math.sin(2 * Math.PI * 440 * i / RATE)); r[i] = l[i];
+  // a part [amp, seconds, "fade"] fades from amp down to nothing
+  for (const [amp, sec, fade] of parts) for (let k = 0, m = Math.round(sec * RATE); k < m; k++, i++) {
+    l[i] = Math.round(amp * (fade ? 1 - k / m : 1) * 32767 * Math.sin(2 * Math.PI * 440 * i / RATE)); r[i] = l[i];
   }
   const enc = new sandbox.lamejs.Mp3Encoder(2, RATE, kbps), out = [];
   for (let s = 0; s < n; s += 1152) { const b = enc.encodeBuffer(l.subarray(s, s + 1152), r.subarray(s, s + 1152)); if (b.length) out.push(Buffer.from(b)); }
@@ -67,7 +68,8 @@ const oddTitle = `Prep 32 kHz Test ${tag}`;
 const song = join(dir, "prep song.mp3"), silent = join(dir, "silent.mp3"), fake = join(dir, "fake.mp3"), plain = join(dir, "plain.mp3");
 writeFileSync(song, mp3([[0, 2], [0.4, 20], [0, 1.5]], songTitle));   // about -8 LUFS, silence both ends
 writeFileSync(silent, mp3([[0, 6]], silentTitle));
-writeFileSync(plain, mp3([[0, 1], [0.1, 15], [0, 1]], plainTitle));   // about -21 LUFS
+// about -21 LUFS, ending in a fade of its own (one that stops dead gets a fade out, round 89, so it isn't kept as it came)
+writeFileSync(plain, mp3([[0, 1], [0.1, 13], [0.1, 2, "fade"], [0, 1]], plainTitle));
 const odd = join(dir, "odd rate.mp3");
 writeFileSync(odd, mp3([[0.3, 12]], oddTitle, 128, 32000));   // a 32 kHz song: goes to the station's 44.1 kHz (the default), and the uploader is told
 writeFileSync(fake, Buffer.from("not audio at all ".repeat(400)));

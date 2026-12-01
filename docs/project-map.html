@@ -188,8 +188,8 @@ details.built summary:hover{background:var(--ground)}
    version, not started), later (a later version). "v" is the version a feature belongs to. */
 const MAP = {
   updated: "1 Dec",
-  commits: 111,
-  version: "0.9.23-dev",
+  commits: 120,
+  version: "0.9.25-dev",
   foundation: "Plan, proof of concept and Core & manager (v0.1) done 19–20 Oct",
   road: [
     { v: "v0.4", name: "Player & studio", when: "done 22 Oct" },
@@ -213,7 +213,8 @@ const MAP = {
     { v: "v1.12", name: "Stream quality for listeners", when: "planned" },
     { v: "v1.13", name: "Song prep on the server", when: "live 13 Nov" },
     { v: "v1.13.1", name: "WordWave's sound for new stations", when: "live 13 Nov" },
-    { v: "v1.14", name: "Prepare again on the server", when: "live 25 Nov" }
+    { v: "v1.14", name: "Prepare again on the server", when: "live 25 Nov" },
+    { v: "test", name: "Crossfades mixed on the server (a test)", when: "beside WordWave 1 Dec" }
   ],
   areas: [
     { name: "Listener player", blurb: "The station page, the embed and the data for other sites and apps.", features: [
@@ -317,7 +318,10 @@ const MAP = {
       { text: "Self-upgrading database; podcast RSS feed", v: "v0.4", state: "done" },
       { text: "Setup as a WordPress plugin or one-file setup.php", v: "v0.8", state: "done" },
       { text: "Background jobs without cron", v: "v0.8", state: "done" },
-      { text: "Relay to an outside Icecast for classic radio apps", note: "optional, off by default", v: "v1.0.1", state: "later" }
+      { text: "Relay to an outside Icecast for classic radio apps", note: "optional, off by default", v: "v1.0.1", state: "later" },
+      { text: "Test: crossfades mixed into the stream on the server, so any player hears them", note: "the stream address with ?mix=1; passes on this PC in Edge, Firefox and VLC, and on the phone; under 1 % of one core", v: "test", state: "done" },
+      { text: "Test: the mixed stream beside WordWave's, on an address no listener uses yet", note: "live since 1 Dec at wordwave.co.za/radio/?mix=1; listeners still hear the plain stream", v: "test", state: "done" },
+      { text: "Decide: do the player and the apps move to the mixed stream?", note: "after it has run beside WordWave for a day or so", v: "test", state: "next" }
     ]},
     { name: "Windows studio app", blurb: "The studio in a desktop window, for DJs who use BUTT or Mixxx.", features: [
       { text: "Studio in WebView2 with the BUTT / Mixxx bridge", v: "v0.6", state: "done" },
@@ -355,15 +359,17 @@ const MAP = {
     ]}
   ],
   next: {
-    title: "Next: finish the output strip's waveform files, then the phone tests and the Android release",
-    text: "The output strip's waveform files are live on WordWave and Gansbaai, and no song is downloaded twice any more. Not finished: on a device whose sound runs at 48 kHz the strip's line can sit up to about 1 dB under the sound (a choice of fix comes to you next), then the live tests again with this PC's memory free, and the commit. Windows 0.6.10 is released; Android 0.7.7 waits for the phone.",
-    order: ["Finish the strip's waveform files (the 48 kHz fix, live tests, commit)","v1.11 Android phone tests and the Android release","v1.8 Gansbaai: your line-up, contact details and privacy email","v1.10 Gansbaai Android app","v1.12 Stream quality (needs a decision)"]
+    title: "Next: listen to WordWave's mixed stream (?mix=1), then decide",
+    text: "The stream with its crossfades mixed on the server passes every test on this PC: 30 simulated minutes, and Edge, Firefox and VLC playing it with every fade in place and no gaps. Since 1 Dec it runs beside WordWave at wordwave.co.za/radio/?mix=1 (the database backed up first), where VLC, Edge and the phone play it with every crossfade mixed in time and no gaps; nobody else hears it yet. Listen to it there (or in VLC), and once it has run for a day you decide whether the player and the apps move to it. Still open from before: the strip on 48 kHz devices, and Android 0.7.7 waits for the phone.",
+    order: ["Listen to WordWave's mixed stream (?mix=1) and decide","Finish the strip's waveform files (the 48 kHz fix, live tests)","v1.11 Android phone tests and the Android release","v1.8 Gansbaai: your line-up, contact details and privacy email","v1.10 Gansbaai Android app","v1.12 Stream quality (needs a decision)"]
   },
   call: null,
   feedTitle: "Recent changes",
   feed: [
+    { what: "Test: the stream with its crossfades mixed on the server", to: "A second stream address (?mix=1) carries the same songs with each crossfade, jingle and ad fade already mixed in by the server, so a plain player (VLC, a phone app, a car) hears the station as the two-deck player makes it. Only the few seconds where songs overlap are made again; everything else is the stored song, byte for byte. Tested on this PC for 30 simulated minutes and by ear in Edge, Firefox and VLC: every fade within 1.5 dB, no gaps; it costs about 20 s of one core an hour. Live beside WordWave's plain stream since 1 Dec (?mix=1; nobody hears it unless they open that address). If the mixer ever hangs, a listener waits about 7 s at most and hears that change as a plain cut. Nothing changed for today's listeners", at: "1 Dec" },
+    { what: "Fix: a song that stops dead keeps the station's loudness", to: "Since 30 Nov such a song fades out over its last 2 s; that fade made it a touch quieter than the station's level (a fraction of a dB). Song prep now measures it again after the fade, so it is stored right at the level. Found while running every test for the mixed stream", at: "1 Dec" },
     { what: "Gansbaai has its own domain", to: "The station is at gansbaairadio.co.za with working email; contact messages go to your mailbox there, and the old address sends visitors on. Its website, theme and brand files now have their own private repository. Add the new address in the studio apps", at: "1 Dec" },
-    { what: "Crossfades into and out of ads and jingles", to: "Ads and jingles now have their own crossfade going in and coming out (1.5 s each by default), and the song before one plays on to it instead of stopping early; in the working copy, not live yet", at: "30 Nov" },
+    { what: "Crossfades into and out of ads and jingles", to: "Ads and jingles now have their own crossfade going in and coming out (1.5 s each by default), and the song before one plays on to it instead of stopping early; live on both stations 30 Nov", at: "30 Nov" },
     { what: "The output strip no longer downloads a song twice", to: "The moving waveform in the listeners' player now draws the coming songs from a small file per song (about 24 KB for 4 minutes) instead of reading the song again, which sometimes downloaded it a second time. In a crossfade the line adds the two songs the way sound does. The server makes these files for every song; a station that can't, has the Music library page make them while it is open. Live on both stations", at: "26 Nov" },
     { what: "The studio opens on the stream you used last", to: "On a station with more than one stream, pick one with the switch at the top of the studio, and next time the studio (in the apps too, or a bookmark) opens there; a stream that is gone or no longer yours falls back to the main one. The apps also show each saved station's real name (in the next app releases); live 25 Nov", at: "25 Nov" },
     { what: "Prepare again on the server (v1.14)", to: "Song prep's Apply and the Music library's Re-level now run on the server when it prepares songs, so the page can be closed; a song on air waits and is put in place when it has finished; live 25 Nov", at: "25 Nov" },

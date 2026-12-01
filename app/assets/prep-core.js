@@ -123,12 +123,24 @@
       for (let i = 0; i < endFade; i++) { const w = 0.5 - 0.5 * Math.cos(Math.PI * i / endFade); y[len - 1 - i] *= w; }
       return y;
     });
+    // that fade takes a little loudness off the song: measure again what will play (its loudness before levelling is
+    // then the faded song's) and level that, so it is stored at the target and before + gain is still what it is
+    // stored at (found 2026-12-01: a 20 s song that stopped dead came out 0.13 dB low)
+    let measured = before, total = gainDb;
+    const after = endFade ? loudness(out, rate) : null;
+    if (after !== null) {
+      measured = after - gainDb;
+      total = level ? Math.min(target - measured, P.PEAK_CEILING_DB - peak, P.MAX_GAIN_DB) : 0;
+      const k = Math.pow(10, (total - gainDb) / 20);
+      if (k !== 1) for (const y of out) for (let i = 0; i < len; i++) y[i] *= k;
+    }
+    const lufs = measured + total;
     return {
       channels: out,
       info: {
-        lufs_before: round(before, 2), lufs: round(before + gainDb, 2), gain_db: round(gainDb, 2),
-        peak_db: round(peak + gainDb, 2), trimmed_start_s: round(a / rate, 3), trimmed_end_s: round((channels[0].length - b) / rate, 3),
-        seconds: round(len / rate, 3), levelled: level, target: level ? target : null, capped: level && gainDb < target - before - 0.01,
+        lufs_before: round(measured, 2), lufs: round(lufs, 2), gain_db: round(total, 2),
+        peak_db: round(peak + total, 2), trimmed_start_s: round(a / rate, 3), trimmed_end_s: round((channels[0].length - b) / rate, 3),
+        seconds: round(len / rate, 3), levelled: level, target: level ? target : null, capped: level && lufs < target - 0.01,
         end_fade_s: round(endFade / rate, 3), // 0, or the fade added because the song stopped dead
         outro: outro(out, rate),
       },

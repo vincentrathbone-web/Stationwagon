@@ -33,6 +33,10 @@ Options -Indexes
   <FilesMatch "^(seg|peaks)\.php$">
     Header set Cache-Control "public, max-age=31536000, immutable"
   </FilesMatch>
+  # ...nor does a mixed piece of the server-mixed stream (storage/mix/<region>-<k>.mp3, 2026-12-01: a test)
+  <If "%{REQUEST_URI} =~ m#/storage/mix/[0-9a-f]{16}-[0-9]+\.mp3$#">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </If>
   # Now playing (embeds and other sites poll it): ready for a 2 s Cloudflare cache like the playlist
   <Files "nowplaying.php">
     Header set Cache-Control "public, max-age=0, s-maxage=2"

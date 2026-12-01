@@ -80,6 +80,8 @@ check("  and song prep keeps them, levelled like the song", r.info.outro.length 
   r = core.prepare(tone([[-20, 12]], R), R, L16);
   const n = r.channels[0].length, g = r.info.gain_db;
   check("a song that stops dead fades out over its last 2 s", r.info.end_fade_s === 2 && peakOf(r.channels, n - R / 10, n) < -20 + g - 20 && near(peakOf(r.channels, n - 2.2 * R, n - 2.1 * R), -20 + g, 0.5), JSON.stringify(r.info));
+  check("  and is still stored at the target: the loudness the fade takes is made up (2026-12-01)", near(core.loudness(r.channels, R), -16, 0.02) && near(r.info.lufs, -16, 0.01) && !r.info.capped
+    && near(r.info.lufs_before + r.info.gain_db, r.info.lufs, 0.015) && r.info.lufs_before < -20, `${core.loudness(r.channels, R).toFixed(3)} LUFS: ${r.info.lufs_before} + ${r.info.gain_db} → ${r.info.lufs}`);
   r = core.prepare(tone([[-20, 12], [-30, 0.4]], R), R, L16);
   check("  one ending under -25 dB is left as it is", r.info.end_fade_s === 0, JSON.stringify(r.info));
   r = core.prepare(tone([[-20, 12], [-24, 0.4]], R), R, L16);
@@ -305,7 +307,9 @@ console.log("Presets (the Song prep screen)");
 }
 
 r = core.prepare(tone([[null, 1], [-20, 12], [null, 1]], R, { freq: 440 }), R, { level: false });
-check("loudness normalization off: the song keeps its level", r.info.gain_db === 0 && r.info.levelled === false && near(r.info.lufs, r.info.lufs_before, 0.001), `${r.info.lufs} LUFS`);
+// (this one stops dead, so it gets the fade out: its loudness is said as it is stored, the fade's included)
+check("loudness normalization off: the song keeps its level", r.info.gain_db === 0 && r.info.levelled === false && near(r.info.lufs, r.info.lufs_before, 0.001)
+  && near(r.info.lufs, core.loudness(r.channels, R), 0.01), `${r.info.lufs} LUFS`);
 check("  and is still trimmed", near(r.info.seconds, 12.1, 0.02), `${r.info.seconds} s`);
 
 console.log("Sound quality (round 51): the rate, resampling, rounding, LAME 3.100");
