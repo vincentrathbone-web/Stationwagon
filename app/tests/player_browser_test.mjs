@@ -537,16 +537,29 @@ try {
   // the reason for round 60: the embed crossfades from one song into the next, on its two decks (the strip's blue and pink)
   {
     const elog = [], efirst = (await state()).current.key;
-    let ewait = 75;
+    let ewait = 75, toItsEnd = false;
     if (!tones) {
       const tl = await (await fetch(`${base}/api/timeline.php`)).json(), cur = (await state()).current;
       const e = tl.entries.find((x) => Math.abs(x.start - cur.start) < 0.01);
       if (e) ewait = Math.max(15, e.end - (tl.server_now - tl.settings.listener_delay_seconds) + 15);
-      console.log(`  (waiting ${Math.round(ewait)} s for this song's end)`);
+      // a song before a jingle or an ad may be planned to play to its very end (Planner::toTheEnd, round 89): then
+      // nothing of it is left to play under the next, so the next starts as it ends (a join, not a blend)
+      toItsEnd = !!e && e.full !== undefined && e.full - e.play < 0.1;
+      console.log(`  (waiting ${Math.round(ewait)} s for this song's end${toItsEnd ? "; it plays to its very end, so the next joins it" : ""})`);
     }
     const nx = await until((x) => x.current && x.current.key !== efirst, ewait, elog);
-    const blend = (await until((x) => x.decks.filter((d) => d.playing && d.gain > 0.05 && d.gain < 0.95).length === 2, 3, elog)) || elog.find((x) => x && x.decks.filter((d) => d.playing && d.gain > 0.05 && d.gain < 0.95).length === 2);
-    check("the embed crossfades into the next song: both decks blending, not a cut", !!nx && !!blend, blend ? blend.decks.map((d) => d.gain).join(" / ") : (nx ? "no blend " : "no next song ") + JSON.stringify(await evaluate("swEmbed.events.slice(-8)")));
+    const blending = (x) => x && x.decks.filter((d) => d.playing && d.gain > 0.05 && d.gain < 0.95).length === 2;
+    if (toItsEnd) {
+      await until(() => false, 3, elog);
+      const at = (i) => (i < 0 ? null : elog[i].heard);
+      const stopped = at(elog.findIndex((x) => x && !x.decks.some((d) => d.playing && d.key === efirst)));
+      const started = at(elog.findIndex((x) => x && x.decks.some((d) => d.playing && d.key !== efirst)));
+      check("the embed goes on into the next straight after a song that plays to its very end: no gap", !!nx && stopped !== null && started !== null && started - stopped < 0.6,
+        stopped !== null && started !== null ? `the next began ${(started - stopped).toFixed(2)} s after it ended` : JSON.stringify(await evaluate("swEmbed.events.slice(-8)")));
+    } else {
+      const blend = (await until(blending, 3, elog)) || elog.find(blending);
+      check("the embed crossfades into the next song: both decks blending, not a cut", !!nx && !!blend, blend ? blend.decks.map((d) => d.gain).join(" / ") : (nx ? "no blend " : "no next song ") + JSON.stringify(await evaluate("swEmbed.events.slice(-8)")));
+    }
     const after = await until((x) => audible(x).length === 1 && audible(x)[0].key === x.current.key && x.decks.filter((d) => d.playing).length === 1, 12);
     check("  then only the new song plays", !!after, after ? `${after.current.title} on ${audible(after)[0].name}` : "");
   }
