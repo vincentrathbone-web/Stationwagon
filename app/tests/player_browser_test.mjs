@@ -129,7 +129,7 @@ try {
   await call("Network.enable");
 
   console.log("Joining");
-  await go(`${base}/`);
+  await go(`${base}/?mix=0`);
   check("the station page has the player", await evaluate("!!document.getElementById('player') && typeof SwPlayer === 'object'"));
   const before = await evaluate("document.getElementById('lpTitle').textContent");
   check("it shows what's on before Listen is pressed", before !== "" && before !== "Loading…", before);
@@ -178,17 +178,28 @@ try {
   const log = [];
   const first = s && s.current.key;
   // test tones are under a minute; a real song may have minutes left: wait for its end on the timeline
-  let wait = 75;
+  let wait = 75, toItsEnd = false;
   if (!tones && s && s.current) {
     const tl = await (await fetch(`${base}/api/timeline.php`)).json();
     const e = tl.entries.find((x) => Math.abs(x.start - s.current.start) < 0.01);
     if (e) wait = Math.max(15, e.end - (tl.server_now - tl.settings.listener_delay_seconds) + 15);
-    console.log(`  (waiting ${Math.round(wait)} s for this song's end)`);
+    // a song before a jingle or an ad may play to its very end (Planner::toTheEnd, round 89): the next joins it, no blend
+    toItsEnd = !!e && e.full !== undefined && e.full - e.play < 0.1;
+    console.log(`  (waiting ${Math.round(wait)} s for this song's end${toItsEnd ? "; it plays to its very end, so the next joins it" : ""})`);
   }
   s = await until((x) => x.current && x.current.key !== first, wait, log);
   check("the next song comes at its boundary", !!s, s && s.current.title);
-  const both = (await until((x) => x.decks.filter((d) => d.playing && d.gain > 0.05 && d.gain < 0.95).length === 2, 3, log)) || log.find((x) => x && x.decks.filter((d) => d.playing && d.gain > 0.05 && d.gain < 0.95).length === 2);
-  check("  with both decks blending", !!both, both && both.decks.map((d) => d.gain).join(" / "));
+  if (toItsEnd) {
+    await until(() => false, 3, log);
+    const at = (i) => (i < 0 ? null : log[i].heard);
+    const stopped = at(log.findIndex((x) => x && !x.decks.some((d) => d.playing && d.key === first)));
+    const started = at(log.findIndex((x) => x && x.decks.some((d) => d.playing && d.key !== first)));
+    check("  it goes on into the next straight after a song that plays to its very end: no gap", stopped !== null && started !== null && started - stopped < 0.6,
+      stopped !== null && started !== null ? `the next began ${(started - stopped).toFixed(2)} s after it ended` : "not seen");
+  } else {
+    const both = (await until((x) => x.decks.filter((d) => d.playing && d.gain > 0.05 && d.gain < 0.95).length === 2, 3, log)) || log.find((x) => x && x.decks.filter((d) => d.playing && d.gain > 0.05 && d.gain < 0.95).length === 2);
+    check("  with both decks blending", !!both, both && both.decks.map((d) => d.gain).join(" / "));
+  }
   s = await until((x) => audible(x).length === 1 && audible(x)[0].key === x.current.key && x.decks.filter((d) => d.playing).length === 1, 10);
   check("  then only the new song plays", !!s, s && s.current.title);
   check("  on time", s && Math.abs(drift(s, audible(s)[0])) < 0.3, s && drift(s, audible(s)[0]).toFixed(3) + " s");
@@ -316,7 +327,7 @@ try {
   }
   // left open, it opens and measures straight away on the next visit
   await evaluate("SwPlayer.stop()"); await sleep(1500); // off the listener count first (its last ping; the count is checked later)
-  await go(`${base}/`);
+  await go(`${base}/?mix=0`);
   await front();
   for (let i = 0; i < 50 && !(await evaluate("typeof SwPlayer === 'object' && document.querySelectorAll('#lpDiagRows dt').length === 5")); i++) await sleep(100);
   const reopened = await evaluate(`({ open: document.getElementById('lpDiag').open, rows: document.querySelectorAll('#lpDiagRows dt').length })`);
@@ -434,7 +445,7 @@ try {
   console.log("Stream only");
   // with "reduce motion" set on the device the spectrum redraws once a second, without peak marks
   await call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
-  await go(`${base}/`);
+  await go(`${base}/?mix=0`);
   await evaluate("SwPlayer.start()");
   s = await until((x) => x.spectrum && x.spectrum.running && x.spectrum.level > 0.3, 15);
   const f0 = s ? s.spectrum.frames : 0;
@@ -443,7 +454,7 @@ try {
   check("with reduced motion the spectrum still shows, redrawn about once a second", !!s && s.spectrum.calm && s.spectrum.frames - f0 >= 2 && s.spectrum.frames - f0 <= 6, s && `${s.spectrum.frames - f0} frames in 4 s` + (s.spectrum.frames - f0 < 2 ? "; " + JSON.stringify({ status: s.status, spectrum: s.spectrum, decks: s.decks, events: (s.events || []).slice(-8) }) : ""));
   await evaluate("SwPlayer.stop()");
   await call("Emulation.setEmulatedMedia", { features: [] });
-  await go(`${base}/?mode=stream`);
+  await go(`${base}/?mode=stream&mix=0`);
   await evaluate("SwPlayer.start()");
   s = await until((x) => x.stream && x.stream.active && x.stream.lag !== null && Math.abs(x.stream.lag - 20) < 0.6, 30);
   check("?mode=stream plays the stream at the same 20 s delay", !!s && s.mode === "stream", s && String(s.stream.lag.toFixed(2)));
@@ -452,6 +463,31 @@ try {
   check("  and never plays it faster or slower (the time-stretch is audible)", streamRates.size === 1 && streamRates.has(1), JSON.stringify([...streamRates]));
   check("  without Web Audio there is no spectrum (an empty display, nothing drawing)", !!s && !s.spectrum.running && s.spectrum.frames === 0 && (await specPx()) === 0, s && JSON.stringify(s.spectrum));
   await evaluate("SwPlayer.stop()");
+
+  // the default since 2026-12-02: the station page, the embed and the stream's own address are the server-mixed stream
+  // (tested in depth by mixstream_browser_test.mjs; above, ?mix=0 keeps the two-deck player)
+  console.log("The default: the server-mixed stream");
+  const plays = async (url) => {
+    await go(url);
+    await evaluate("SwPlayer.start()");
+    const x = await until((y) => y.stream && y.stream.active && y.stream.lag !== null && Math.abs(y.stream.lag - 20) < 0.6, 30);
+    const asked = await evaluate("performance.getEntriesByType('resource').map((r) => r.name).filter((u) => u.includes('api/stream.php'))");
+    await evaluate("SwPlayer.stop()");
+    return { x, asked: asked || [] };
+  };
+  let d = await plays(`${base}/`);
+  check("the station page plays the mixed stream alone, at the same 20 s delay", !!d.x && d.x.mode === "stream" && d.asked.length > 0 && d.asked.every((u) => /[?&]mix=1/.test(u)),
+    (d.x ? `${d.x.mode}, ${d.x.stream.lag.toFixed(2)} s; ` : "never at 20 s; ") + d.asked.slice(0, 2).join(" "));
+  d = await plays(`${base}/embed`);
+  check("  the embed too", !!d.x && d.x.mode === "stream" && d.asked.length > 0 && d.asked.every((u) => /[?&]mix=1/.test(u)), (d.x ? d.x.mode : "never at 20 s") + " " + d.asked.slice(0, 1).join(" "));
+  {
+    const [mixedPl, plainPl] = await Promise.all([`${base}/api/stream.php`, `${base}/api/stream.php?mix=0`].map((u) => fetch(u, { cache: "no-store" }).then((r) => r.text())));
+    const withMix = await (await fetch(`${base}/api/stream.php?mix=1`, { cache: "no-store" })).text();
+    const uris = (t) => t.split("\n").filter((l) => l && !l.startsWith("#"));
+    check("  and the stream's own address (VLC, apps): api/stream.php is the mixed playlist, ?mix=0 the plain one",
+      mixedPl.startsWith("#EXTM3U") && plainPl.startsWith("#EXTM3U") && uris(mixedPl).join() === uris(withMix).join() && !uris(plainPl).some((u) => u.includes("storage/mix/")),
+      `${uris(mixedPl).filter((u) => u.includes("storage/mix/")).length} mixed piece(s) listed now`);
+  }
 
   console.log("Embed");
   /** Poll a page expression every 200 ms until it is truthy (returns it) or the time runs out (null). */
@@ -487,7 +523,7 @@ try {
   await call("Fetch.disable");
   check("a church website can frame the embed", typeof framed === "string" && !framed.startsWith("no player"), framed || "no frame");
   check("  its small (124 px) frame keeps the small layout: no art, copyright line, spectrum or strip", smallHides === true, String(smallHides));
-  await go(`${base}/embed`);
+  await go(`${base}/embed?mix=0`);
   const np = await waitFor("window.swEmbed && swEmbed.np", 10);
   const shown = await evaluate("document.getElementById('emTitle').textContent");
   check("the embed shows what's on air, from the now-playing data", !!(np && np.on_air) && shown.startsWith(np.on_air.title), shown);

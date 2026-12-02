@@ -5,7 +5,9 @@
 // it goes out as stored pieces after a discontinuity, as the plain stream does), then the whole published stream put
 // together from the playlists' addresses, decoded, and compared with the two-deck player's mix worked out here from
 // the timeline (player.js's fades). Also measures what mixing costs: CPU and memory per region and per hour of stream,
-// disk, and the mixed playlist's own time.
+// disk, and the mixed playlist's own time. After the run a live show (one recording cut into 6 pieces on whole frames,
+// as the studio sends it): the song before it fades out under its first piece, mixed on the server (2026-12-02), joined
+// with no break to the song and to the show's next piece, and its sound compared with the two-deck player's.
 //   SW_PHP=<php> node app/tests/mixstream_test.mjs [--minutes 30] [--shape equal_power|linear|s_curve] [--keep]
 // The music: SW_MUSIC (default the Alruin album on this PC). Needs Laragon's MySQL (as the PHP tests).
 import { createRequire } from "node:module";
@@ -70,7 +72,17 @@ try {
   songs.push({ path: clip(albumFiles[0], 20, 4.2, "jingle0"), title: "Jingle short", kind: "jingle" });
   songs.push({ path: clip(albumFiles[1], 30, 8.7, "jingle1"), title: "Jingle long", kind: "jingle" });
   songs.push({ path: clip(albumFiles[2], 40, 15, "ad0"), title: "Ad one", kind: "ad" });
-  const livePiece = clip(albumFiles[3], 10, 6.0, "live"); // a studio's 6 s piece, for the live show after the run
+  // a live show after the run: one 37 s recording cut into 6 pieces of 230 frames (6.008 s, as the studio cuts them: a
+  // piece goes once it holds 6 s), each piece the next bytes of the one before (its frames borrow across the cut)
+  const liveRec = mp3File(readFileSync(clip(albumFiles[3], 10, 37.0, "live")));
+  const liveFrames = liveRec.frames.filter((f) => !f.tag);
+  const liveParts = [];
+  for (let k = 0; k < 6; k++) {
+    const fs = liveFrames.slice(k * 230, (k + 1) * 230), path = join(work, "live-" + k + ".mp3");
+    writeFileSync(path, Buffer.concat(fs.map((f) => liveRec.bytes.subarray(f.off, f.off + f.len))));
+    liveParts.push([path, (fs.length * S) / fs[0].rate]);
+  }
+  check("the live show's pieces borrow bytes across their cuts, as a studio's do", liveParts.slice(1).every(([p]) => mp3File(readFileSync(p)).frames[0].mdb > 0));
   songs.push({ path: clip(albumFiles[3], 25, 22.4, "ad1"), title: "Ad two", kind: "ad" });
   const sample = mp3File(readFileSync(songs[0].path)).frames;
   const borrowing = sample.filter((f) => f.mdb > 0).length / sample.length;
@@ -100,7 +112,7 @@ try {
   const quietUntil = t0 + 90;
   const sim = helper("simulate", { root: station.root, db: station.db, t0, t1, step: 2, fill_every: 60, skips: [ask1, ask2],
     hold_after: [[1, 61]], quiet_until: quietUntil, node: process.execPath,
-    live: { piece: livePiece, pieces: 6, seconds: 6.0 }, hang: true });
+    live: { parts: liveParts }, hang: true });
   console.log(`  (took ${((performance.now() - tSim) / 1000).toFixed(1)} s)`);
   const skip1 = sim.skips[0] ? sim.skips[0].at : Infinity, skip2 = sim.skips[1] ? sim.skips[1].at : Infinity; // when they happened
   check("the playlist answered every time once the first piece was 8 s old", sim.playlists.every((p) => p.status === 200 || p.t < t0 + 10), sim.playlists.filter((p) => p.status !== 200 && p.t >= t0 + 10).length + " not");
@@ -155,7 +167,8 @@ try {
     check("a song taken out of the library while still in the recent plan: the playlist carries on whole", !!rm && rm.status === 200 && rm.body.startsWith("#EXTM3U\n") && count > 0 && bad === 0 && dsnEnd >= maxDsn,
       rm ? `${rm.title}: ${count} pieces, ${bad} changed` : "no song to take out");
   }
-  // a live show after the run: carried as its own pieces, as in the plain stream (only the AutoDJ is mixed)
+  // a live show after the run: the song before it fades out under its first piece (mixed on the server); the rest is
+  // carried as the studio's own pieces, as in the plain stream
   {
     const lv = sim.live || {};
     const parse = (body) => { // [{ msn, dsn, uri }]
@@ -173,12 +186,16 @@ try {
       if (p.plain.status === 200) for (const s of parse(p.plain.body)) if (!plain.has(s.msn)) plain.set(s.msn, s);
     }
     const ms = [...mixed.keys()].sort((a, b) => a - b);
-    const liveMs = ms.filter((m) => /storage\/live\//.test(mixed.get(m).uri));
+    const le = (lv.entries || []).find((e) => e.type === "live");
+    const liveMs = le ? ms.filter((m) => m >= le.seq && m < le.seq + le.piece_count) : [];
     check("a live show after the run: it went live, took its 6 pieces and ended", !!(lv.went && lv.went.public_id) && lv.sent === 6 && !!lv.ended && !(lv.errors || []).length,
       lv.went ? `${lv.sent} pieces${(lv.errors || []).length ? ": " + lv.errors.join(", ") : ""}` : "never went live");
     check("  the mixed playlist answered every time, and kept every piece's address and number", (lv.playlists || []).length > 0 && notOk === 0 && moved === 0, `${notOk} not answered, ${moved} changed`);
     check("  it lists all 6 live pieces, one after the other", liveMs.length === 6 && liveMs.every((m, i) => i === 0 || m === liveMs[i - 1] + 1),
       liveMs.length + " live pieces" + (liveMs.length ? `, ${liveMs[0]} to ${liveMs[liveMs.length - 1]}` : ""));
+    const isMix = (m) => /storage\/mix\//.test(mixed.get(m).uri), isLive = (m) => /storage\/live\//.test(mixed.get(m).uri);
+    check("  its first piece is mixed on the server (the song fading out under the DJ), the other five are the studio's",
+      liveMs.length === 6 && isMix(liveMs[0]) && liveMs.slice(1).every(isLive), liveMs.map((m) => mixed.get(m).uri.replace(/^.*\//, "")).join(" "));
     const strip = (u) => u.replace(/^(\.\.\/)+/, "");
     const differ = ms.filter((m) => plain.has(m) && !/storage\/mix\//.test(mixed.get(m).uri) && strip(mixed.get(m).uri) !== strip(plain.get(m).uri));
     const compared = ms.filter((m) => plain.has(m)).length;
@@ -186,8 +203,67 @@ try {
       `${compared} compared, ${differ.length} differ${differ.length ? ": " + differ.slice(0, 2).map((m) => m + " " + mixed.get(m).uri + " / " + plain.get(m).uri).join("; ") : ""}`);
     const breakAt = (m) => mixed.has(m - 1) && mixed.get(m).dsn !== mixed.get(m - 1).dsn;
     const after = liveMs.length ? liveMs[liveMs.length - 1] + 1 : null;
-    check("  a discontinuity into the live show and out of it, and none inside it",
-      liveMs.length > 0 && breakAt(liveMs[0]) && after !== null && mixed.has(after) && breakAt(after) && liveMs.slice(1).every((m) => !breakAt(m)));
+    check("  no discontinuity from the song into the show or inside it (one stream), one out of it (the next song starts as it was stored)",
+      liveMs.length > 0 && mixed.has(liveMs[0] - 1) && !breakAt(liveMs[0]) && after !== null && mixed.has(after) && breakAt(after) && liveMs.slice(1).every((m) => !breakAt(m)));
+    // the sound: the song's last stored piece, the mixed piece and the show's next piece, decoded as one byte stream as a
+    // player gets them, against the two-deck player's mix (the song's tail fading out as the show fades in)
+    if (liveMs.length === 6 && isMix(liveMs[0]) && mixed.has(liveMs[0] - 1)) {
+      const root = station.root;
+      const fetchUri = (uri) => {
+        const u = uri.replace(/^(\.\.\/)+/, "");
+        const m = u.match(/seg\/(\d+)-(\d+)\/([A-Za-z0-9._-]+\.mp3)$/);
+        if (m) return readFileSync(join(root, "storage", "media", m[3])).subarray(Number(m[1]), Number(m[1]) + Number(m[2]));
+        return readFileSync(join(root, u));
+      };
+      const songPiece = fetchUri(mixed.get(liveMs[0] - 1).uri), mixPiece = fetchUri(mixed.get(liveMs[0]).uri), next = fetchUri(mixed.get(liveMs[1]).uri);
+      const part0 = readFileSync(liveParts[0][0]), part1 = readFileSync(liveParts[1][0]);
+      const mp = mp3File(mixPiece), p0 = mp3File(part0), M = p0.frames.length;
+      check("  the mixed piece has exactly the frames of the studio's piece", mp.frames.length === M, `${mp.frames.length} of ${M}`);
+      let own = 0;
+      while (own < M && mp.frames[M - 1 - own] && Buffer.compare(mixPiece.subarray(mp.frames[M - 1 - own].off, mp.frames[M - 1 - own].off + mp.frames[M - 1 - own].len),
+        part0.subarray(p0.frames[M - 1 - own].off, p0.frames[M - 1 - own].off + p0.frames[M - 1 - own].len)) === 0) own++;
+      check("  once the fade is over its frames are the studio's own, so the join into the show's next piece is exactly the studio's", own >= 1, `the last ${own} frame(s)`);
+      check("  the show's next piece is the studio's piece, byte for byte", Buffer.compare(next, part1) === 0);
+      // decode: [song piece | mixed piece | next piece] as one stream; the reference from the whole song and the whole show
+      const sp = mp3File(songPiece), joined = mp3File(Buffer.concat([songPiece, mixPiece, next]));
+      const got = decodeFrames(run, dec, joined, 0, joined.frames.length);
+      const sEntry = (lv.entries || []).filter((e) => e.type === "song" && e.seq + e.piece_count === le.seq).pop();
+      const songFile = sEntry && mp3File(readFileSync(join(root, "storage", "media", sEntry.file)));
+      const showRec = mp3File(Buffer.concat(liveParts.map(([p]) => readFileSync(p))));
+      const show = decodeFrames(run, dec, showRec, 0, showRec.frames.length);
+      if (songFile) {
+        const rate = p0.frames[0].rate, songPcm = decodeFrames(run, dec, songFile, 0, songFile.frames.length);
+        const u = mixed.get(liveMs[0] - 1).uri.match(/seg\/(\d+)-(\d+)\//); // the song's last stored piece: offset-length
+        const songAt = songFile.index(Number(u[1]) + Number(u[2])) * S; // the song's tail from where that piece ends
+        const fade = Math.min(Math.max(0.3, Math.min(sEntry.fade_out, (sEntry.full || sEntry.play) - sEntry.play + 0.001)), ((M - 3) * S) / rate), fadeN = fade * rate;
+        const a = sp.frames.length * S; // where the show starts in the decoded stream
+        const F = Math.ceil(fadeN / S) + 2;
+        check("  mixed only until the fade is over and two frames more", own === M - F, `${M - own} mixed frames, ${F} wanted for a ${fade.toFixed(2)} s fade`);
+        // the two-deck player's mix (the song's tail fading out as the show fades in), then the show alone, against the decode
+        const b = a + M * S, W = Math.round(0.1 * rate), W5 = Math.round(0.005 * rate);
+        const want = [new Float64Array(M * S + W), new Float64Array(M * S + W)];
+        for (let j = 0; j < M * S + W; j++) {
+          const x = j / fadeN, gin = x >= 1 ? 1 : SwFade.in(SHAPE, x), gout = x >= 1 ? 0 : SwFade.out(SHAPE, x);
+          for (let c = 0; c < 2; c++) want[c][j] = gout * (songPcm[c][songAt + j] || 0) + gin * show[c][j];
+        }
+        const nsr = (from, to) => { let e = 0, r = 0; for (let j = from; j < to; j++) for (let c = 0; c < 2; c++) { r += want[c][j] ** 2; e += (got[c][a + j] - want[c][j]) ** 2; } return e / Math.max(r, 1e-12); };
+        const db = (x) => (10 * Math.log10(x + 1e-12)).toFixed(1);
+        const snr = -10 * Math.log10(nsr(0, M * S) + 1e-12);
+        check("  the fade sounds as the two-deck player mixes it: the song's tail fading out as the show fades in", snr > 20, `signal to error ${snr.toFixed(1)} dB over the piece, the fade ${fade.toFixed(2)} s`);
+        // the join into the next piece: that piece decodes as the show itself (its borrowed bytes carried), and no click:
+        // the error in 5 ms steps from 50 ms before the join to 50 ms after it, as a share of the sound there, no higher
+        // than the new encoding's own error inside the piece (from half a second in to 0.2 s before its end)
+        const afterDb = -10 * Math.log10(nsr(M * S, M * S + W) + 1e-12);
+        check("  the show's next piece decodes as the show itself (100 ms from the join)", afterDb > 40, `signal to error ${afterDb.toFixed(1)} dB`);
+        const inside = [];
+        for (let j = Math.round(0.5 * rate); j + W5 <= M * S - Math.round(0.2 * rate); j += W5) inside.push(nsr(j, j + W5));
+        let worst = 0;
+        for (let j = M * S - Math.round(0.05 * rate); j + W5 <= M * S + Math.round(0.05 * rate); j += W5) worst = Math.max(worst, nsr(j, j + W5));
+        const lim = Math.max(...inside);
+        check("  no click at the join (its error no higher than the mixed piece's own inside it)", inside.length > 0 && worst <= lim,
+          `join worst ${db(worst)} dB, inside the piece worst ${db(lim)} dB, median ${db(median(inside))} dB`);
+      } else check("  the song before the show is in the timeline", false);
+    }
     const mixedAfter = ms.filter((m) => after !== null && m > after && /storage\/mix\//.test(mixed.get(m).uri)).length;
     check("  after the show the AutoDJ's crossfades are mixed again", mixedAfter > 0, mixedAfter + " mixed pieces after it");
   }

@@ -4,8 +4,9 @@
 // held at the same delay (P1's lock), faded against the song decks. Browsers without Web Audio,
 // or ?mode=stream, get the stream alone at the same delay. Under the display, the output strip
 // (outwave.js) shows what goes out: measured left of now, and to the right the coming output, which
-// the player mixes from audio it reads about 20 s ahead. With ?mix=1 (the server-mixed stream, a test) the
-// stream plays alone, and the strip and the spectrum come from its own pieces, decoded on the side (mixWave).
+// the player mixes from audio it reads about 20 s ahead. With the server-mixed stream (the default since 2026-12-02,
+// MixStream::DEFAULT, given as data-mix; ?mix=0 or ?mix=1 on the page's address overrides it) the stream plays alone, and
+// the strip and the spectrum come from its own pieces, decoded on the side (mixWave).
 // window.SwPlayer exposes state for tests.
 // The embed (views/embed.php) runs this same engine (round 60: it played the stream before, with no
 // crossfades); embed.js shows what's on there and hears from it through "sw:player" events.
@@ -24,8 +25,10 @@
   const DELAY = Number(root.dataset.delay) || 20;      // seconds behind the server clock
   const $ = (id) => document.getElementById(id);
   const Ctx = window.AudioContext || window.webkitAudioContext;
-  // ?mix=1 (2026-12-01, a test): the stream alone, with its crossfades mixed on the server (src/MixStream.php)
-  const MIX = new URLSearchParams(location.search).get("mix") === "1";
+  // the stream alone, with its crossfades mixed on the server (src/MixStream.php): the default since 2026-12-02 (data-mix);
+  // ?mix=0 on the page's address gives the two-deck player (and its live deck the plain stream), ?mix=1 the mixed one
+  const MIX_ASK = new URLSearchParams(location.search).get("mix");
+  const MIX = MIX_ASK === "1" || (MIX_ASK !== "0" && root.dataset.mix === "1");
   const STREAM_ONLY = !Ctx || MIX || new URLSearchParams(location.search).get("mode") === "stream";
 
   const fmt = (s) => {
@@ -148,7 +151,7 @@
     async start() {
       if (this.active) return;
       this.active = true; this.locked = false; this.settled = false;
-      const q = [STREAM ? "stream=" + STREAM : "", MIX && STREAM_ONLY ? "mix=1" : ""].filter(Boolean).join("&");
+      const q = [STREAM ? "stream=" + STREAM : "", MIX ? "mix=1" : "mix=0"].filter(Boolean).join("&");
       const url = BASE + "api/stream.php" + (q ? "?" + q : "");
       if (!window.Hls) await loadScript(BASE + "assets/vendor/hls.min.js").catch(() => null);
       if (!this.active) return;

@@ -7,7 +7,14 @@
 //   sources  the songs heard in it, in timeline order, each straight after the one before: first is the byte offset of
 //            its first piece, body_end where its last piece ends (its tail plays on under the next one), fade_in the
 //            fade from the one before (null: none), fade_out its fade under the next one
-//   next     the stored piece that follows (its first frame borrows bytes from the region's last frames), or null
+//   next     the stored piece that follows (its first frame borrows bytes from the region's last frames), or null; with
+//            any: true it is a live show's next piece (2026-12-02), maybe not sent yet: see below
+//   live     (only with a live show) { <file>: [<show>/<piece>.mp3, ...] }: the show's pieces read one after another
+//            as one file, from <live>/ (job.live, the station's storage/live)
+// A region at the start of a live show (a song fading out under it) is mixed only as far as the fade goes (and two
+// frames more): its frames after that are the studio's own, bridged into as into a stored song, so the join into the
+// show's next piece is exactly the studio's. Only a fade that reaches the region's very end has its last frames carry
+// the most a frame can borrow (511 bytes, read from the show's own frames before that point).
 // For each region, soonest first, until the time is up, it writes <dir>/<id>-<k>.mp3 (one per piece, each exactly as
 // many frames as the piece it replaces), then <dir>/<id>.json: { ok: true, frames, kbps, bridged, bytes, ms, cpu_ms }
 // or { ok: false, why } when the region can't be mixed (its songs at different sample rates or channel counts).
@@ -16,7 +23,7 @@ import { createRequire } from "node:module";
 import { readFileSync, writeFileSync, renameSync } from "node:fs";
 import { join, dirname, basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { mp3File, borrowed, bridge, splitFrames, decodeFrames } from "./mix-core.mjs";
+import { mp3File, borrowed, borrowedMost, bridge, splitFrames, decodeFrames } from "./mix-core.mjs";
 
 const require = createRequire(import.meta.url);
 const assets = join(dirname(fileURLToPath(import.meta.url)), "..", "assets");
@@ -38,12 +45,22 @@ const lame = () => (lameReady = lameReady || SwLame());
 const decoder = () => (decReady = decReady || SwDecode());
 
 /** Mix and encode one region; returns its result for <id>.json and the pieces' bytes */
-export async function render(spec, media) {
+export async function render(spec, media, liveDir = null) {
   if (spec.v !== VERSION) throw new Error("this mixer is version " + VERSION + ", the region " + spec.v);
   const files = new Map();
   const file = (name) => {
-    if (!/^[A-Za-z0-9._-]+\.mp3$/.test(name)) throw new Error("not a song file: " + name);
-    if (!files.has(name)) files.set(name, mp3File(readFileSync(join(media, name))));
+    if (!files.has(name)) {
+      const parts = spec.live && Object.prototype.hasOwnProperty.call(spec.live, name) ? spec.live[name] : null;
+      if (parts) {
+        // a live show: its pieces one after another (one MP3 stream from the studio, cut on whole frames)
+        if (!liveDir) throw new Error("no live folder for " + name);
+        for (const p of parts) if (!/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\.mp3$/.test(p)) throw new Error("not a live piece: " + p);
+        files.set(name, mp3File(Buffer.concat(parts.map((p) => readFileSync(join(liveDir, p))))));
+      } else {
+        if (!/^[A-Za-z0-9._-]+\.mp3$/.test(name)) throw new Error("not a song file: " + name);
+        files.set(name, mp3File(readFileSync(join(media, name))));
+      }
+    }
     return files.get(name);
   };
   // every file must have the same rate and channels as the region's first piece (else a discontinuity is needed)
@@ -73,6 +90,13 @@ export async function render(spec, media) {
     if (!s || s.S + (s.f.index(p.offset) - s.i0) !== at) throw new Error("the region's pieces don't line up with its songs");
     at += counts[k];
   });
+  // into a live show: its fade must end three frames before the region does, so the studio's own frames take over inside
+  // it (a 6 s piece and the default 6 s fade end together: the fade is then a few hundredths of a second shorter)
+  if (spec.next && spec.next.any && src.length > 1) {
+    const live = src[src.length - 1], song = src[src.length - 2];
+    const cap = ((M - 3 - live.S) * S) / rate;
+    if (live.fade_in && cap > 0.25 && live.fade_in > cap) { live.fade_in = cap; if (song.fade_out) song.fade_out = cap; }
+  }
   // the wanted sound, frame -PRE to M + POST (+1 for the codec delay), sample q = r + PRE*S for region sample r
   const L = (PRE + M + POST) * S, total = (PRE + M + POST + 1) * S;
   const mix = [new Float32Array(total), new Float32Array(total)];
@@ -101,21 +125,36 @@ export async function render(spec, media) {
   const seed = parseInt(spec.id.slice(0, 8), 16) || 1;
   const pcm = core.toInt16(input, true, core.rng(seed));
   const nextFile = spec.next ? file(spec.next.file) : null;
-  const kbps = Math.min(256, (nextFile ? nextFile.frames[nextFile.index(spec.next.offset)] : file(spec.pieces[spec.pieces.length - 1].file).frames[0]).kbps);
+  const nextFrame = nextFile ? nextFile.frames[nextFile.index(spec.next.offset)] : null; // (a live show's next piece may not be here yet)
+  const kbps = Math.min(256, (nextFrame || file(spec.pieces[spec.pieces.length - 1].file).frames[0]).kbps);
   const enc = core.encodeLame(await lame(), pcm, rate, kbps, spec.q ?? 2, null, false);
   const all = splitFrames(Buffer.concat(enc.chunks.map((c) => Buffer.from(c.buffer, c.byteOffset, c.byteLength))));
   if (all.length < PRE + M) throw new Error("the encoder gave " + all.length + " frames, " + (PRE + M) + " wanted");
   let kept = all.slice(PRE, PRE + M);
   // the stored piece after it borrows bytes from the frames before it: the last frames carry them
-  let bridged = 0;
-  if (nextFile) {
+  let bridged = 0, own = 0;
+  const last = src[src.length - 1];
+  if (spec.next && spec.next.any) {
+    // the start of a live show: mixed only until the fade is over (two frames more for the codec's overlap), then the
+    // studio's own frames, bridged into exactly; past the region's end that is the studio's stream as it was sent
+    const F = Math.ceil((last.S * S + (last.fade_in || 0) * rate) / S) + 2;
+    if (F < M) {
+      const at = (r) => last.i0 + (r - last.S); // region frame r in the show's file
+      if (at(F) < 0 || at(M) > last.f.frames.length) throw new Error("the live show's frames don't cover the region");
+      ({ frames: kept, bridged } = bridge(kept.slice(0, F), borrowed(last.f, at(F))));
+      for (let r = F; r < M; r++) { const f = last.f.frames[at(r)]; kept.push(last.f.bytes.subarray(f.off, f.off + f.len)); }
+      own = M - F;
+    } else {
+      ({ frames: kept, bridged } = bridge(kept, borrowedMost(nextFile, nextFile.index(spec.next.offset))));
+    }
+  } else if (nextFile) {
     const tail = borrowed(nextFile, nextFile.index(spec.next.offset));
     ({ frames: kept, bridged } = bridge(kept, tail));
   }
   const out = [];
   let k = 0;
   for (const n of counts) { out.push(Buffer.concat(kept.slice(k, k + n))); k += n; }
-  return { result: { ok: true, frames: M, kbps, bridged, bytes: out.reduce((a, b) => a + b.length, 0) }, pieces: out };
+  return { result: { ok: true, frames: M, kbps, bridged, own, bytes: out.reduce((a, b) => a + b.length, 0) }, pieces: out };
 }
 
 function writeAtomic(path, data) {
@@ -132,7 +171,7 @@ async function main(jobPath) {
     const id = basename(String(spec.id));
     const t = performance.now(), c = process.cpuUsage();
     try {
-      const { result, pieces } = await render(spec, job.media);
+      const { result, pieces } = await render(spec, job.media, job.live || null);
       (pieces || []).forEach((bytes, k) => writeAtomic(join(job.dir, `${id}-${k}.mp3`), bytes));
       const cpu = process.cpuUsage(c);
       result.ms = Math.round(performance.now() - t);

@@ -177,6 +177,9 @@ final class Studio
             return ['error' => 'That piece isn’t MP3 audio.', 'status' => 400];
         }
         $r = $this->planner->addPiece($now, $publicId, $seq, $duration, $bytes)['result'];
+        if (!isset($r['error']) && $seq < 3) {
+            MixStream::liveArrived(SW_ROOT, (int) $this->station['id']); // the song fading out under the show, mixed at once
+        }
         return $r + (isset($r['error']) ? [] : ['status' => 200]);
     }
 

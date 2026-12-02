@@ -94,6 +94,24 @@ export function borrowed(file, k) {
   return all.subarray(all.length - need);
 }
 
+/**
+ * The most a frame at k could borrow (511 bytes, or all the frames before it hold): the end of the sound data before it.
+ * A frame that borrows fewer reads the last of these, so a region ending with them suits whatever frame comes next
+ * (a live show's next piece, not sent yet when the region is mixed).
+ */
+export function borrowedMost(file, k) {
+  const parts = [];
+  let got = 0;
+  for (let j = k - 1; j >= 0 && got < 511; j--) {
+    const f = file.frames[j];
+    const area = file.bytes.subarray(f.area, f.off + f.len);
+    parts.unshift(area);
+    got += area.length;
+  }
+  const all = Buffer.concat(parts);
+  return all.subarray(Math.max(0, all.length - 511));
+}
+
 /** The total of a Layer III frame's part2_3_length, in bytes: how much of its data area its own sound fills */
 export function ownBytes(frame) {
   const h = header(frame, 0);

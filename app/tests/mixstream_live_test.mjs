@@ -1,6 +1,6 @@
 // The server-mixed stream on a live station (round 90, a test: src/MixStream.php), listen-only: it changes nothing on the
 // station (the mixer runs because someone listens to ?mix=1, as it would for a real listener). For some minutes it:
-//   - fetches the plain playlist (api/stream.php) and the mixed one (?mix=1) side by side every 2 s, as a player does:
+//   - fetches the plain playlist (api/stream.php?mix=0; no parameter is the mixed one since round 93) and the mixed one (?mix=1) side by side every 2 s, as a player does:
 //     the mixed one answers every time, keeps every piece's address and discontinuity number, has the plain one's pieces,
 //     numbers and lengths (where not mixed, the very same piece), and no break at a song change (each crossfade mixed in time);
 //   - fetches every mixed piece and the stored piece it replaces: served, cached for a year, exactly as many MP3 frames;
@@ -30,7 +30,7 @@ const check = (label, ok, detail = "") => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const pct = (a, p) => { const b = [...a].sort((x, y) => x - y); return b.length ? b[Math.min(b.length - 1, Math.floor(b.length * p))] : null; };
 const dir = mkdtempSync(join(tmpdir(), "sw-mixlive-"));
-const PLAIN = `${base}/api/stream.php`, MIXED = `${base}/api/stream.php?mix=1`;
+const PLAIN = `${base}/api/stream.php?mix=0`, MIXED = `${base}/api/stream.php?mix=1`;
 const abs = (uri) => new URL(uri, PLAIN).href;
 const isMixed = (uri) => /\/storage\/mix\/[0-9a-f]{16}-\d+\.mp3$/.test(abs(uri));
 const songOf = (uri) => (abs(uri).match(/\/seg\/[^/]+\/([0-9a-f]{40})\.mp3$/) || [])[1] || null;

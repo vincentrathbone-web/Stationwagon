@@ -30,8 +30,10 @@ Who does it: **(Claude)** an agent session can do it alone; **(you)** needs you;
 - [x] **Round 90, the mixed stream:** listened to on WordWave (the user: works nicely); the live test on Gansbaai 22 of 22 and the cost measured on both (2026-12-02, in the handover's Open issues, round 90).
 - [x] **Fix: songs with a tag after their last frame are never mixed**: **done in round 92** (2026-12-02, `0.9.27-dev` live on both stations; 15 WordWave and 45 Gansbaai songs fixed).
 - [x] Gansbaai: the player test's "embed crossfades into the next song" check: **the check was wrong** (a song before a jingle plays to its end by design, so the next joins it); fixed 2026-12-02.
-- [ ] Then decide whether the player and both listener apps move to the mixed stream (needs a new WordWave
-      and Gansbaai app release). **(you)**
+- [x] Decide whether the player and both listener apps move to the mixed stream: **yes, done in round 93**
+      (2026-12-02, `0.9.28-dev` live on both stations; WordWave Radio `0.1.6` and Gansbaai Radio `1.0.2`; live shows fade
+      in it too; `MixStream::DEFAULT = false` and a deploy undo it).
+- [ ] Listen to the mixed stream on both stations (the page, VLC, the apps) and say if anything sounds wrong. **(you)**
 - [ ] **v1.12 Stream quality for listeners:** decide first (lower qualities would be stored at upload, using more
       disk space). **(you)**
 - [ ] Post-launch items, when wanted: guides for station managers and DJs, a release package and upgrade path for

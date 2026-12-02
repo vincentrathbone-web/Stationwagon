@@ -3,7 +3,7 @@
 // Song urls are relative to the app root.
 declare(strict_types=1);
 require __DIR__ . '/../src/bootstrap.php';
-use Stationwagon\{Listeners, Config, Jobs, Notes, Peaks, Planner};
+use Stationwagon\{Listeners, Config, Jobs, MixStream, Notes, Peaks, Planner};
 
 header('Content-Type: application/json');
 header('Access-Control-Allow-Origin: *');
@@ -52,6 +52,9 @@ try {
             'live_fade_seconds' => $planner->setting('live_fade_seconds'),
             'segment_seconds' => $planner->setting('segment_seconds'),
             'listener_delay_seconds' => $planner->setting('listener_delay_seconds'),
+            // whether players play the server-mixed stream (api/stream.php?mix=1) rather than mixing the songs
+            // themselves (2026-12-02): the listener apps follow it, so turning MixStream::DEFAULT off moves them back too
+            'mixed_stream' => MixStream::DEFAULT,
         ],
         'entries' => $entries,
         // changes when the presenter notes do; the player then fetches api/notes.php

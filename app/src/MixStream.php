@@ -6,12 +6,15 @@ namespace Stationwagon;
 use Throwable;
 
 /**
- * The server-mixed stream (2026-12-01, a test beside the station's own stream; api/stream.php?mix=1). It has the very
+ * The server-mixed stream (2026-12-01; the station's default stream since 2026-12-02: api/stream.php, ?mix=0 the plain one). It has the very
  * pieces and times of the station's HLS stream (Planner::segments), but where songs overlap (a crossfade, a jingle or
  * an ad blending in or out, a Skip's fade) the server mixes those pieces once, for every listener, with the fades the
- * two-deck player uses (player.js, ahead.gain). Every other piece is still the stored song's bytes, and a live show's
- * pieces are listed as they are (not mixed: into and out of a show is a hard cut, as in the plain stream). A player then only
- * plays the stream: no two decks, no Web Audio, any HLS player (Android's own, Safari, VLC, hls.js).
+ * two-deck player uses (player.js, ahead.gain). Every other piece is still the stored song's bytes. A song fades out
+ * under the start of a live show as it does in the two-deck player (2026-12-02): the show's first pieces are mixed with
+ * the song's tail as soon as they arrive from the studio (a show's pieces are one MP3 stream cut on whole frames, so the
+ * mixer reads them as one file). Out of a show the next song starts straight after the DJ's last piece, as in the
+ * two-deck player. A player then only plays the stream: no two decks, no Web Audio, any HLS player (Android's own,
+ * Safari, VLC, hls.js). Since 2026-12-02 this is the station's default stream (api/stream.php; ?mix=0 gives the plain one).
  *
  * A "region" is a run of pieces that need mixing; Node mixes and encodes it (cli/mix-node.mjs) into one file per piece,
  * storage/mix/<id>-<k>.mp3, then writes <id>.json. Its id is a hash of everything that shapes its sound, so a changed
@@ -28,6 +31,12 @@ use Throwable;
  */
 final class MixStream
 {
+    /**
+     * Whether api/stream.php, the station page, the embed and the staff bar use the mixed stream when the address doesn't
+     * say (?mix=1 or ?mix=0). true since 2026-12-02 (the user); false puts every listener back on the plain stream and
+     * the two-deck player (player.js reads it from the page: views/player.php, views/embed.php).
+     */
+    public const DEFAULT = true;
     /** In every region's id: a change to how regions are mixed makes new files */
     public const VERSION = 1;
     /** The mixed playlist's edge is this far behind the planner's clock: time to mix after a Skip */
@@ -86,6 +95,29 @@ final class MixStream
         return max(0.3, min((float) $e['fade_out'], $full - (float) $e['play'] + 0.001));
     }
 
+    /** A live show's pieces read one after another, as the mixer names them (a region's spec lists the parts under 'live') */
+    public static function liveFile(array $e): string
+    {
+        return 'live-' . preg_replace('/[^A-Za-z0-9._-]/', '', (string) $e['public_id']) . '.mp3';
+    }
+
+    /** A live show's pieces as [byte offset, length, seconds, file name], the offsets counted through its pieces one after another */
+    private function livePieces(array $e): array
+    {
+        $out = [];
+        $at = 0;
+        $dir = $this->root . '/storage/live/' . $e['public_id'];
+        foreach ($this->planner->pieces($e) as [$name, $dur]) {
+            $size = (int) @filesize($dir . '/' . $name);
+            if ($size <= 0) {
+                break; // not there (cleaned up): nothing after it can be placed either
+            }
+            $out[] = [$at, $size, (float) $dur, (string) $name];
+            $at += $size;
+        }
+        return $out;
+    }
+
     // ---- Which pieces need mixing ------------------------------------------------------------------
 
     /**
@@ -96,13 +128,14 @@ final class MixStream
     public function layout(array $entries): array
     {
         $entries = array_values($entries);
-        // each entry's pieces (a song removed from the library while still in the recent plan has none: heard nowhere)
-        $pcs = array_map(fn($e) => $this->planner->pieces($e), $entries);
+        // each entry's pieces (a song removed from the library while still in the recent plan has none: heard nowhere);
+        // a live show's as [byte offset, length, seconds, file] in its pieces read one after another (livePieces)
+        $pcs = array_map(fn($e) => $e['type'] === 'song' ? $this->planner->pieces($e) : $this->livePieces($e), $entries);
         $song = fn(int $i) => $entries[$i]['type'] === 'song' && $pcs[$i];
-        $contig = []; // $contig[$i]: entry $i follows entry $i-1 without a gap, both songs (only then do they blend)
+        $contig = []; // $contig[$i]: entry $i (a song or a live show) follows a song without a gap (only then do they blend)
         foreach ($entries as $i => $e) {
             $p = $entries[$i - 1] ?? null;
-            $contig[$i] = $p !== null && $song($i - 1) && $song($i) && abs($p['end'] - $e['start']) <= 0.05;
+            $contig[$i] = $p !== null && $song($i - 1) && $pcs[$i] && abs($p['end'] - $e['start']) <= 0.05;
         }
         // where each song can be heard: from its start until its fade out under the next is over (or its own end)
         $heard = [];
@@ -118,25 +151,23 @@ final class MixStream
             $t = $e['start'];
             $fadeIn = $contig[$i] ? self::fadeOf($entries[$i - 1]) : 0.0;
             foreach ($pcs[$i] as $k => $p) {
-                if ($e['type'] === 'song') {
-                    [$offset, $length, $dur] = $p;
-                    $pure = $t - $e['start'] >= $fadeIn - self::EPS;
-                    foreach ($heard as $j => [$from, $to]) {
-                        if ($j !== $i && $from < $t + (float) $dur - self::EPS && $to > $t + self::EPS) {
-                            $pure = false;
-                            break;
-                        }
+                [$offset, $length, $dur] = $p;
+                $pure = $t - $e['start'] >= $fadeIn - self::EPS;
+                foreach ($heard as $j => [$from, $to]) {
+                    if ($j !== $i && $from < $t + (float) $dur - self::EPS && $to > $t + self::EPS) {
+                        $pure = false;
+                        break;
                     }
-                    $pieces[] = ['msn' => $e['seq'] + $k, 'i' => $i, 'n' => $e['n'], 'k' => $k, 'start' => $t, 'dur' => (float) $dur,
-                        'type' => 'song', 'file' => (string) $e['file'], 'offset' => (int) $offset, 'length' => (int) $length,
-                        'pure' => $pure, 'title' => trim(($e['artist'] ? $e['artist'] . ' – ' : '') . $e['title']),
-                        'joins' => $k > 0 || $contig[$i]];
-                } else {
-                    [$name, $dur] = $p;
-                    $pieces[] = ['msn' => $e['seq'] + $k, 'i' => $i, 'n' => $e['n'], 'k' => $k, 'start' => $t, 'dur' => (float) $dur,
-                        'type' => 'live', 'uri' => 'storage/live/' . rawurlencode((string) $e['public_id']) . '/' . rawurlencode((string) $name),
-                        'pure' => true, 'title' => 'LIVE · ' . $e['title'], 'joins' => $k > 0];
                 }
+                $piece = ['msn' => $e['seq'] + $k, 'i' => $i, 'n' => $e['n'], 'k' => $k, 'start' => $t, 'dur' => (float) $dur,
+                    'type' => $e['type'], 'offset' => (int) $offset, 'length' => (int) $length, 'pure' => $pure, 'joins' => $k > 0 || $contig[$i]];
+                if ($e['type'] === 'song') {
+                    $piece += ['file' => (string) $e['file'], 'title' => trim(($e['artist'] ? $e['artist'] . ' – ' : '') . $e['title'])];
+                } else {
+                    $piece += ['file' => self::liveFile($e), 'title' => 'LIVE · ' . $e['title'],
+                        'uri' => 'storage/live/' . rawurlencode((string) $e['public_id']) . '/' . rawurlencode((string) $p[3])];
+                }
+                $pieces[] = $piece;
                 $t += (float) $dur;
             }
         }
@@ -164,8 +195,13 @@ final class MixStream
             $next = $pieces[end($run) + 1] ?? null;
             if ($next !== null && $next['type'] === 'song' && $next['joins'] && $next['pure']) {
                 $idx[] = $next['i'];
+                $nextSpec = ['file' => $next['file'], 'offset' => $next['offset']];
+            } elseif ($last['type'] === 'live') {
+                // the show's next piece (there, or still to come from the studio) may borrow bytes from the end of this one:
+                // the region's last frames carry the most a frame can borrow, read from this piece's own frames
+                $nextSpec = ['file' => $last['file'], 'offset' => $last['offset'] + $last['length'], 'any' => true];
             } else {
-                $next = null;
+                $nextSpec = null;
             }
             $lo = min($idx);
             $hi = max($idx);
@@ -176,14 +212,21 @@ final class MixStream
                 }
             }
             $sources = [];
+            $live = [];
             for ($j = $lo; $j <= $hi; $j++) {
                 $e = $entries[$j];
                 $ps = $pcs[$j];
                 $lastPiece = end($ps);
+                $file = $e['type'] === 'song' ? (string) $e['file'] : self::liveFile($e);
                 // the last song's end and fade out only when they are heard here: a Skip that cuts it later, or a
-                // changed fade, leaves this region (its id) as it is
-                $endsHere = $j < $hi || $e['end'] <= $to + 0.1;
-                $sources[] = ['n' => $e['n'], 'file' => (string) $e['file'], 'first' => (int) $ps[0][0],
+                // changed fade, leaves this region (its id) as it is (a live show is always the last, never ending here)
+                $endsHere = $j < $hi || ($e['type'] === 'song' && $e['end'] <= $to + 0.1);
+                if ($e['type'] === 'live') {
+                    // the show's pieces the region reads: up to its own last one (the ones after would change its id)
+                    $upto = max(array_map(fn($r) => $pieces[$r]['i'] === $j ? $pieces[$r]['k'] : 0, $run));
+                    $live[$file] = array_map(fn($q) => $e['public_id'] . '/' . $q[3], array_slice($ps, 0, $upto + 1));
+                }
+                $sources[] = ['n' => $e['n'], 'file' => $file, 'first' => (int) $ps[0][0],
                     'body_end' => $endsHere ? (int) $lastPiece[0] + (int) $lastPiece[1] : null,
                     'fade_in' => $contig[$j] ? round(self::fadeOf($entries[$j - 1]), 4) : null,
                     'fade_out' => $j < $hi && $contig[$j + 1] ? round(self::fadeOf($e), 4) : null];
@@ -191,7 +234,10 @@ final class MixStream
             $spec = ['v' => self::VERSION, 'shape' => (string) $this->planner->setting('fade_shape'), 'q' => self::QUALITY,
                 'pieces' => array_map(fn($r) => ['n' => $pieces[$r]['n'], 'file' => $pieces[$r]['file'], 'offset' => $pieces[$r]['offset'], 'length' => $pieces[$r]['length']], $run),
                 'sources' => $sources,
-                'next' => $next === null ? null : ['file' => $next['file'], 'offset' => $next['offset']]];
+                'next' => $nextSpec];
+            if ($live) {
+                $spec['live'] = $live; // (only in regions with a live show: the songs' regions keep their ids)
+            }
             $id = substr(sha1((string) json_encode($spec)), 0, 16);
             $before = $pieces[$run[0] - 1] ?? null;
             $regions[$id] = ['id' => $id, 'start' => $first['start'], 'end' => $last['start'] + $last['dur'], 'msn' => $first['msn'], 'count' => count($run),
@@ -275,6 +321,17 @@ final class MixStream
         foreach ($layout['pieces'] as $p) {
             if ($p['start'] <= $edge) {
                 $shown[] = $p;
+            }
+        }
+        if (!$shown) {
+            // a stream that has only just begun (a new station or stream: nothing LAG_SECONDS old yet): its first piece, as
+            // the plain stream lists it, rather than "not found" for the first seconds (only that one: the playlist must
+            // never lose a piece from its end once the edge's own rule takes over)
+            foreach ($layout['pieces'] as $p) {
+                if ($p['start'] <= $now) {
+                    $shown[] = $p;
+                    break;
+                }
             }
         }
         $shown = array_slice($shown, -Planner::WINDOW_SEGMENTS);
@@ -364,8 +421,8 @@ final class MixStream
     {
         $prevKey = (string) ($p['msn'] - 1);
         $prev = $state['segs'][$prevKey] ?? null;
-        if ($p['type'] === 'live') {
-            $src = ['kind' => 'live', 'uri' => $p['uri'], 'n' => $p['n'], 'k' => $p['k']];
+        if ($p['type'] === 'live' && !isset($p['region'])) {
+            $src = ['kind' => 'live', 'uri' => $p['uri'], 'n' => $p['n'], 'k' => $p['k'], 'file' => $p['file'], 'offset' => $p['offset']];
             $uri = $p['uri'];
         } else {
             $id = $p['region'] ?? null;
@@ -393,6 +450,10 @@ final class MixStream
                 $rest = array_slice($old['rest'], 1);
                 $src = ['kind' => 'mix', 'id' => $old['id'], 'k' => $old['k'] + 1, 'last' => !$rest, 'next' => $old['next'], 'pre' => $old['pre'], 'rest' => $rest];
                 $uri = 'storage/mix/' . $old['id'] . '-' . ($old['k'] + 1) . '.mp3';
+            } elseif ($p['type'] === 'live') {
+                // a live show's first piece whose mix wasn't ready in time: the studio's own piece (a hard cut into the show)
+                $src = ['kind' => 'live', 'uri' => $p['uri'], 'n' => $p['n'], 'k' => $p['k'], 'file' => $p['file'], 'offset' => $p['offset']];
+                $uri = $p['uri'];
             } else {
                 $src = ['kind' => 'song', 'file' => $p['file'], 'offset' => $p['offset'], 'end' => $p['offset'] + $p['length']];
                 $uri = Stream::address(['uri' => 'storage/media/' . rawurlencode($p['file']), 'range' => $p['length'] . '@' . $p['offset']]);
@@ -412,6 +473,10 @@ final class MixStream
     /** Whether a piece's audio carries straight on from the one before it (else the playlist marks a discontinuity) */
     private static function continues(array $a, array $b): bool
     {
+        if ($a['kind'] === 'mix' && $b['kind'] === 'live') {
+            // out of the mixed start of a show into its next piece: the region's last frames carry what that piece borrows
+            return $a['last'] && $a['next'] !== null && $a['next']['file'] === ($b['file'] ?? null) && $a['next']['offset'] === ($b['offset'] ?? null);
+        }
         if ($a['kind'] === 'live' || $b['kind'] === 'live') {
             // the next piece of the same live show carries straight on (the studio's one stream, cut into pieces); into
             // or out of a show is a break (as in the plain stream: one discontinuity number per timeline entry)
@@ -445,6 +510,17 @@ final class MixStream
             @mkdir($dir, 0775, true);
         }
         @file_put_contents($path, (string) ($this->planner->station()['slug'] ?? ''));
+    }
+
+    /**
+     * A live show's first pieces just arrived from the studio (Studio::addPiece): when someone listens to this stream's
+     * mixed playlist, start the mixer now, so the song fading out under the show is mixed before the piece is listed
+     * (LAG_SECONDS after it began, about two seconds after it arrives).
+     */
+    public static function liveArrived(string $root, int $stationId): bool
+    {
+        $f = self::dir($root) . '/wanted-' . $stationId;
+        return is_file($f) && time() - (int) @filemtime($f) < self::WANTED_SECONDS && self::kick($root);
     }
 
     /** The streams someone listened to the mixed playlist of lately: their address names ('' for the main stream) */
@@ -559,7 +635,7 @@ final class MixStream
         $dir = self::dir($this->root);
         $job = $dir . '/job-' . getmypid() . '.json';
         file_put_contents($job, (string) json_encode([
-            'dir' => $dir, 'media' => $this->root . '/storage/media', 'until' => (int) ((microtime(true) + $budget) * 1000),
+            'dir' => $dir, 'media' => $this->root . '/storage/media', 'live' => $this->root . '/storage/live', 'until' => (int) ((microtime(true) + $budget) * 1000),
             'regions' => array_map(fn($r) => ['id' => $r['id']] + $r['spec'], $regions),
         ]));
         $started = hrtime(true);

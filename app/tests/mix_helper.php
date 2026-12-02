@@ -4,8 +4,9 @@
 //   php mix_helper.php setup '{"songs":[{"path","title","kind"}],"settings":{…},"ads":{…},"jingles":{…}}'
 //       -> {"root","db","station"}
 //   php mix_helper.php simulate '{"root","db","t0","t1","step","fill_every","skips":[t…],"hold":[[from,to]…],"hold_after":[[skip index,seconds]…],"quiet_until","node",
-//       "live":{"piece","pieces","seconds"},"hang":true}'   (live: after the run, a live show of that many pieces of that MP3, as a studio
-//       sends them; hang: then a cold start with Node made to hang)
+//       "live":{"parts":[[path, seconds]…]} or {"piece","pieces","seconds"},"hang":true}'   (live: after the run, a live show of these
+//       pieces (one recording cut on whole frames, as the studio sends it) or that many of that one MP3; hang: then a cold
+//       start with Node made to hang)
 //       -> {"playlists":[{"t","body","ms"}],"fills":[{"t","why","stats"}],"entries":[…],"pieces":{track id:[…]}}
 //   php mix_helper.php cleanup '{"root","db"}'
 //   php mix_helper.php cleanup_scene            -> what MixStream::cleanup kept and removed, and the run log's size
@@ -177,13 +178,22 @@ if ($cmd === 'setup') {
             $db->pdo->rollBack();
         }
     }
-    // a live show a minute after the run (only the AutoDJ is mixed; a live show is carried as its own pieces, as in the
-    // plain stream): the mixed playlist beside the plain stream's every step, from 20 s before it to 90 s after it
+    // a live show a minute after the run (the song before it fades out under its first piece, mixed on the server; the
+    // rest is carried as the studio's own pieces, as in the plain stream): the mixed playlist beside the plain stream's
+    // every step, from 20 s before it to 90 s after it
     if (!empty($in['live'])) {
         $admin = (int) $db->run('SELECT id FROM ' . $db->table('users') . ' ORDER BY id LIMIT 1')->fetchColumn();
-        $bytes = (string) file_get_contents($in['live']['piece']);
-        $n = (int) ($in['live']['pieces'] ?? 6);
-        $dur = (float) ($in['live']['seconds'] ?? 6.0);
+        $parts = [];
+        if (!empty($in['live']['parts'])) {
+            foreach ($in['live']['parts'] as [$path, $secs]) {
+                $parts[] = [(string) file_get_contents($path), (float) $secs];
+            }
+        } else {
+            $one = (string) file_get_contents($in['live']['piece']);
+            $parts = array_fill(0, (int) ($in['live']['pieces'] ?? 6), [$one, (float) ($in['live']['seconds'] ?? 6.0)]);
+        }
+        $n = count($parts);
+        $dur = $parts[0][1];
         $T = $t1 + 60.0;
         $pid = null;
         $start = $T;
@@ -200,16 +210,16 @@ if ($cmd === 'setup') {
                 $live['went'] = ['t' => $t, 'start' => $start, 'public_id' => $pid, 'error' => $r['error'] ?? null];
                 $planner = station_planner($db, $root);
             }
-            // each piece sent once it has been recorded (at its end), as the studio does
-            while ($pid !== null && $sent < $n && $t >= $start + ($sent + 1) * $dur) {
-                $r = $planner->addPiece($t, $pid, $sent, $dur, $bytes)['result'];
+            // each piece sent once it has been recorded (at its end, and half a second on its way), as the studio does
+            while ($pid !== null && $sent < $n && $t >= $start + array_sum(array_column(array_slice($parts, 0, $sent + 1), 1)) + 0.5) {
+                $r = $planner->addPiece($t, $pid, $sent, $parts[$sent][1], $parts[$sent][0])['result'];
                 if (isset($r['error'])) {
                     $live['errors'][] = $r['error'];
                     break;
                 }
                 $sent++;
             }
-            if ($pid !== null && !$ended && $sent >= $n && $t >= $start + $n * $dur + 1) {
+            if ($pid !== null && !$ended && $sent >= $n && $t >= $start + array_sum(array_column($parts, 1)) + 1) {
                 $live['ended'] = ['t' => $t, 'result' => $planner->endLive($t, $pid)['result']];
                 $ended = true;
                 $planner = station_planner($db, $root);

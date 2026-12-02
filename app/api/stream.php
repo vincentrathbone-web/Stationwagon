@@ -15,8 +15,11 @@ if (!Config::isInstalled()) {
 }
 Jobs::afterVisit(); // the background jobs, when due, once this answer is out
 try {
-    // ?mix=1: the server-mixed stream (2026-12-01, a test: crossfades mixed on the server, src/MixStream.php)
-    $out = ($_GET['mix'] ?? '') === '1'
+    // the server-mixed stream (crossfades mixed on the server, src/MixStream.php): the default since 2026-12-02 (it was
+    // ?mix=1, a test, from 2026-12-01). ?mix=0 gives the plain stream (each song's own pieces: the two-deck player's
+    // live deck, and the way back should the mixed one ever misbehave; the default is MixStream::DEFAULT)
+    $mix = $_GET['mix'] ?? '';
+    $out = ($mix === '' ? MixStream::DEFAULT : $mix !== '0')
         ? (new MixStream(Planner::forRequest(false), SW_ROOT))->playlist(microtime(true))
         : Stream::playlist(Planner::forRequest(false), microtime(true));
 } catch (Throwable $ex) {

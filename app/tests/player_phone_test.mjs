@@ -86,7 +86,7 @@ try {
   console.log("Joining");
   let loaded = false;
   for (let i = 0; i < 4 && !loaded; i++) { // the phone's Wi-Fi drops now and then: try the page again
-    await call("Page.navigate", { url: `${base}/` });
+    await call("Page.navigate", { url: `${base}/?mix=0` });
     for (let w = 0; w < 20 && !(loaded = (await evaluate("typeof SwPlayer", 2000)) === "object"); w++) await sleep(1000);
   }
   check("the station page loads on the phone", loaded);

@@ -6,7 +6,7 @@ $tz = new DateTimeZone($station['timezone'] ?? 'UTC');
 $day = (new DateTimeImmutable('now', $tz))->format('l j F');
 $hm = fn(string $t): string => substr($t, 0, 5);
 ?>
-<div class="lp" id="player" data-base="<?= h(App::url('')) ?>"<?= $streamSlug !== '' ? ' data-stream="' . h($streamSlug) . '"' : '' ?> data-delay="<?= (int) $delay ?>" data-station="<?= h($name) ?>" data-meter="<?= h(App::asset('assets/outwave-meter.js')) ?>">
+<div class="lp" id="player" data-base="<?= h(App::url('')) ?>"<?= $streamSlug !== '' ? ' data-stream="' . h($streamSlug) . '"' : '' ?> data-delay="<?= (int) $delay ?>" data-mix="<?= \Stationwagon\MixStream::DEFAULT ? 1 : 0 ?>" data-station="<?= h($name) ?>" data-meter="<?= h(App::asset('assets/outwave-meter.js')) ?>">
   <div class="lp-stack">
     <section class="lp-win" aria-label="Player">
       <div class="lp-titlebar"><span><?= h($name) ?></span><span class="lp-lamp"><i></i><span id="lpMode">AutoDJ</span></span></div>
