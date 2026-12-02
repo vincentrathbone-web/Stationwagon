@@ -5,7 +5,7 @@
 //   php app/tests/manage_test.php      (same SW_TEST_DB_* settings as install_test.php)
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
-use Stationwagon\{Auth, Db, DiagReports, Library, NodeRuntime, Peaks, Permissions, Planner, Playlists, PrepPresets, PrepQueue, Roles, Schedule, Schema, Staff, StationSettings, Studio};
+use Stationwagon\{Auth, Db, DiagReports, Library, Mp3, NodeRuntime, Peaks, Permissions, Planner, Playlists, PrepPresets, PrepQueue, Roles, Schedule, Schema, Staff, StationSettings, Studio};
 
 $t = test_database('manage');
 $root = temp_root('manage');
@@ -837,7 +837,8 @@ try {
     $missing = Peaks::missing($db, $root, 1000);
     check('song files in use without peaks are listed, newest first, and are due', count($missing) >= 2 && Peaks::due($db, $root)
         && $missing[0]['file'] === $db->run("SELECT file FROM $tt WHERE status = 'ready' ORDER BY id DESC LIMIT 1")->fetchColumn(), count($missing) . ' missing');
-    $bad = $db->run("SELECT file FROM $tt WHERE status = 'ready' ORDER BY id LIMIT 1")->fetchColumn();
+    // (not song $cid's file: its peaks are read below; the oldest ready song was sometimes $cid, which failed the test)
+    $bad = $db->run("SELECT file FROM $tt WHERE status = 'ready' AND file <> ? ORDER BY id LIMIT 1", [$lib->get($cid)['file']])->fetchColumn();
     $badBytes = file_get_contents("$root/storage/media/$bad");
     file_put_contents("$root/storage/media/$bad", str_repeat("\0", 2048)); // a file the decoder can't read
     $lines = Peaks::fill($db, $root, $node);
@@ -968,6 +969,34 @@ try {
         $dj = json_decode((string) $db->run("SELECT permissions FROM $rt WHERE `key` = 'dj' AND station_id = ?", [$station['id']])->fetchColumn(), true);
         return $ran === range(19, Schema::VERSION) && $mgr === ['library', 'download', 'sound'] && $cus === ['library'] && !in_array('download', $dj ?: [], true) && Schema::upgrade($db) === [];
     })());
+
+    echo "A tag after the sound (2026-12-02, schema 25)\n";
+    // an ID3v1 tag (128 bytes) after the last frame, ending in a lone 0xFF (genre 255), as Freemake writes it
+    make_mp3("$root/in/v1tag", 20, ['title' => 'Tagged'], 31);
+    $sound = filesize("$root/in/v1tag");
+    file_put_contents("$root/in/v1tag", 'TAG' . str_pad('Tagged', 30, "\0") . str_pad('Someone', 30, "\0") . str_repeat("\0", 30 + 4)
+        . str_pad('www.freemake.com', 30, "\0") . "\xFF", FILE_APPEND);
+    $scan = Mp3::scan("$root/in/v1tag", 6.0);
+    $last = end($scan['pieces']);
+    check('the last piece ends with the sound, not inside the tag after it', $scan['end'] === $sound && $last[0] + $last[1] === $sound,
+        ($last[0] + $last[1]) . ' / ' . $sound . ' of ' . filesize("$root/in/v1tag"));
+    check('  every frame is still counted (20 s)', abs($scan['duration'] - 20.0) < 0.03 && $scan['frames'] === (int) round(20 * 44100 / 1152));
+    $plain = Mp3::scan("$root/in/chosen", 6.0);
+    $pl = end($plain['pieces']);
+    check('  a file with nothing after its sound ends at the file\'s end, as before', $pl[0] + $pl[1] === filesize("$root/in/chosen") && $plain['end'] === filesize("$root/in/chosen"));
+    $tg = $lib->import("$root/in/v1tag", null, null, 'Tagged.mp3');
+    $tt = $db->table('tracks');
+    $good = (string) $db->run("SELECT pieces FROM $tt WHERE id = ?", [$tg['id']])->fetchColumn();
+    // as stored before the fix: the last piece ran on to 3 bytes before the file's end
+    $old = json_decode($good, true);
+    $old[count($old) - 1][1] = filesize("$root/in/v1tag") - 3 - $old[count($old) - 1][0];
+    $db->run("UPDATE $tt SET pieces = ? WHERE id = ?", [json_encode($old), $tg['id']]);
+    $others = $db->run("SELECT id, pieces FROM $tt WHERE id <> ?", [$tg['id']])->fetchAll(PDO::FETCH_KEY_PAIR);
+    $db->run('UPDATE ' . $db->table('settings') . " SET value = '24' WHERE name = 'schema_version'");
+    check('upgrading from 24 ends a stored song\'s last piece with its sound', Schema::upgrade($db, $root) === [25]
+        && json_decode((string) $db->run("SELECT pieces FROM $tt WHERE id = ?", [$tg['id']])->fetchColumn(), true) === json_decode($good, true));
+    check('  and changes no other song', $db->run("SELECT id, pieces FROM $tt WHERE id <> ?", [$tg['id']])->fetchAll(PDO::FETCH_KEY_PAIR) === $others && count($others) > 0);
+    check('  a second run changes nothing', Library::trimPieceTails($db, $root) === 0);
 } finally {
     drop_test_database($t);
     remove_tree($root);

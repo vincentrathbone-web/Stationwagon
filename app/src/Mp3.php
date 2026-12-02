@@ -14,8 +14,9 @@ final class Mp3
     private const RATES = [3 => [44100, 48000, 32000], 2 => [22050, 24000, 16000], 0 => [11025, 12000, 8000]];
 
     /**
-     * @return array{duration:float,frames:int,sample_rate:int,bitrate:int,channels:int,
-     *               pieces:list<array{0:int,1:int,2:float}>} pieces are [byte offset, byte length, seconds]
+     * @return array{duration:float,frames:int,sample_rate:int,bitrate:int,channels:int,end:int,
+     *               pieces:list<array{0:int,1:int,2:float}>} pieces are [byte offset, byte length, seconds];
+     *               end is the byte just after the last frame (a tag after it, such as ID3v1, is in no piece)
      */
     public static function scan(string $path, float $pieceSeconds): array
     {
@@ -31,6 +32,7 @@ final class Mp3
         $sampleRate = 0;
         $bitrate = 0;
         $channels = 2;
+        $end = $pos; // just after the last frame found
 
         while ($pos + 4 <= $len) {
             $b1 = ord($data[$pos]);
@@ -77,6 +79,7 @@ final class Mp3
             $time += $frameTime;
             $frames++;
             $pos = min($next, $len);
+            $end = $pos;
 
             if ($pieceTime >= $pieceSeconds) {
                 $pieces[] = [$pieceStart, $pos - $pieceStart, round($pieceTime, 4)];
@@ -84,7 +87,9 @@ final class Mp3
             }
         }
         if ($pieceStart !== null && $pieceTime > 0.05) {
-            $pieces[] = [$pieceStart, $pos - $pieceStart, round($pieceTime, 4)];
+            // (to the end of the last frame, not to where the search stopped: until 2026-12-02 the last piece ran on
+            // into a tag after the sound, such as a 128-byte ID3v1 tag, to 3 bytes before the file's end)
+            $pieces[] = [$pieceStart, $end - $pieceStart, round($pieceTime, 4)];
         }
 
         return [
@@ -93,6 +98,7 @@ final class Mp3
             'sample_rate' => $sampleRate,
             'bitrate' => $bitrate,
             'channels' => $channels,
+            'end' => $end,
             'pieces' => $pieces,
         ];
     }

@@ -45,7 +45,7 @@ namespace Stationwagon;
  */
 final class Schema
 {
-    public const VERSION = 24;
+    public const VERSION = 25;
 
     /** Where the station's storage is, for upgrade steps that read files (the app's folder unless a test says otherwise). */
     private static ?string $root = null;
@@ -747,6 +747,8 @@ final class Schema
                     ? null
                     : $db->pdo->exec("ALTER TABLE `{$p}prep_jobs` ADD COLUMN `redo` TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1: song track_id made again from its kept original (Song prep, Re-level)' AFTER `hold`"),
             ],
+            // a song's last piece ends with its sound, not inside a tag after it (2026-12-02, the server-mixed stream)
+            25 => [fn(Db $db) => Library::trimPieceTails($db, self::$root ?? SW_ROOT)],
         ];
     }
 

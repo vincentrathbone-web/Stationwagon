@@ -216,6 +216,34 @@ final class Library
         }
     }
 
+    /**
+     * Schema 25 (2026-12-02): a song whose file has a tag after its sound (an ID3v1 tag, 128 bytes) had its last piece
+     * run on into that tag, so the server-mixed stream couldn't mix into or out of it (its frames end where the tag
+     * begins). Only the last piece's length changes, and only where it ran past the last frame; every other piece, and
+     * every length and time, stays as it is. @return int the songs changed
+     */
+    public static function trimPieceTails(Db $db, string $root): int
+    {
+        $t = $db->table('tracks');
+        $changed = 0;
+        foreach ($db->run("SELECT id, file, pieces FROM $t")->fetchAll() as $r) {
+            $pieces = json_decode((string) $r['pieces'], true);
+            $path = $root . '/storage/media/' . basename((string) $r['file']);
+            if (!is_array($pieces) || !$pieces || !is_file($path)) {
+                continue;
+            }
+            $k = count($pieces) - 1;
+            [$off, $len] = [(int) $pieces[$k][0], (int) $pieces[$k][1]];
+            $end = Mp3::scan($path, 6.0)['end'];
+            if ($end > $off && $off + $len > $end) {
+                $pieces[$k][1] = $end - $off;
+                $db->run("UPDATE $t SET pieces = ? WHERE id = ?", [json_encode($pieces), $r['id']]);
+                $changed++;
+            }
+        }
+        return $changed;
+    }
+
     /** The folder album art is kept in (storage/art; its files are served, see storage/.htaccess). */
     private function artDir(): string
     {

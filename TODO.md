@@ -27,8 +27,9 @@ Who does it: **(Claude)** an agent session can do it alone; **(you)** needs you;
 - [x] **Android studio app `0.7.7` phone tests** (`android_test.mjs`, `player_phone_test.mjs`): **done** (the user,
       2026-12-02).
 - [ ] Release `android-v0.7.7` (not on GitHub yet; Windows `v0.6.10` is already out). **(Claude, with your OK)**
-- [ ] **Round 90, the mixed stream:** listen to `?mix=1` on WordWave; after a day, `mixstream_live_test.mjs`
-      again and the cost from the run log. **(you listen, Claude tests)**
+- [x] **Round 90, the mixed stream:** listened to on WordWave (the user: works nicely); the live test on Gansbaai 22 of 22 and the cost measured on both (2026-12-02, in the handover's Open issues, round 90).
+- [x] **Fix: songs with a tag after their last frame are never mixed**: **done in round 92** (2026-12-02, `0.9.27-dev` live on both stations; 15 WordWave and 45 Gansbaai songs fixed).
+- [ ] Gansbaai: the player test's "embed crossfades into the next song" check fails there (into a 1 s jingle fade); find out whether the check or the embed is wrong (Open issues, round 92). **(Claude, with your OK)**
 - [ ] Then decide whether the player and both listener apps move to the mixed stream (needs a new WordWave
       and Gansbaai app release). **(you)**
 - [ ] **v1.12 Stream quality for listeners:** decide first (lower qualities would be stored at upload, using more
