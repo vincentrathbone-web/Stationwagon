@@ -344,7 +344,7 @@ const MAP = {
       { text: "Android: several stations and streams in one app", v: "v1.11", state: "done" },
       { text: "Android: saved stations, picked or added on the sign-in card", v: "v1.11", state: "done" },
       { text: "Android: opens the stream used last; the studio's switch picks it", note: "and each station's real name in the list", v: "v1.11", state: "done" },
-      { text: "Android: tests on the phone and release", note: "0.7.7 built and its phone tests done 2 Dec; the release is next", v: "v1.11", state: "next" }
+      { text: "Android: tests on the phone and release", note: "0.7.7 released 2 Dec (android-v0.7.7)", v: "v1.11", state: "done" }
     ]},
     { name: "Listener app (Android)", blurb: "A listener-only app per station, made from one config file (in WordWave's repo).", features: [
       { text: "Live stream, schedule with reminders, podcasts with notes", v: "v0.8", state: "done" },
@@ -364,12 +364,13 @@ const MAP = {
   ],
   next: {
     title: "Next: listen to the mixed stream, now every listener's",
-    text: "Since 2 Dec both stations send every listener the stream with its crossfades mixed on the server: the web page, the embed, the stream address for VLC and both listener apps (WordWave Radio 0.1.6, Gansbaai Radio 1.0.2, which update themselves). Live shows fade in it too. If anything sounds wrong, one switch in the code and a deploy put everyone back on the old stream. Then: Android 0.7.7 waits for its release.",
-    order: ["Listen to the mixed stream on both stations","v1.11 The Android studio release (0.7.7)","v1.8 Gansbaai: your line-up, contact details and privacy email","v1.12 Stream quality (needs a decision)"]
+    text: "Since 2 Dec both stations send every listener the stream with its crossfades mixed on the server: the web page, the embed, the stream address for VLC and both listener apps (WordWave Radio 0.1.6, Gansbaai Radio 1.0.2, which update themselves). Live shows fade in it too. If anything sounds wrong, one switch in the code and a deploy put everyone back on the old stream. Android 0.7.7 is released too.",
+    order: ["Listen to the mixed stream on both stations","v1.8 Gansbaai: your line-up, contact details and privacy email","v1.12 Stream quality (needs a decision)"]
   },
   call: null,
   feedTitle: "Recent changes",
   feed: [
+    { what: "Android studio app 0.7.7 released", to: "The Android studio app now opens on the stream you used last, and your saved stations show each station's real name. Phones with 0.7.6 are offered it as an update." },
     { what: "Every listener now hears the mixed stream", to: "Both stations now send the stream with its crossfades mixed on the server to everyone: the web page, the embed, the stream address (VLC) and new versions of both listener apps. Live shows fade in too, the song before a show fading under its first seconds. It is one switch in the code, so it can be undone in minutes (version 0.9.28-dev)." },
     { what: "Every song's ending can be mixed now", to: "The server-mixed stream couldn't blend into or out of songs that carry a small tag after their sound (60 of the two stations' 117 songs). Each song's last piece now ends with its sound, on both stations (version 0.9.27-dev)." },
     { what: "Phone tests done, one fix dropped", to: "The Android studio app 0.7.7 and Gansbaai's app 1.0.1 passed their phone tests, so Gansbaai's app (v1.10) is complete and 0.7.7 only needs releasing. The small loudness difference in the output strip on some phones (48 kHz) will not be fixed: it is not needed. All the apps' signing keys are now backed up." },

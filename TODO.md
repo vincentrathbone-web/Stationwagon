@@ -26,7 +26,7 @@ Who does it: **(Claude)** an agent session can do it alone; **(you)** needs you;
       the round is closed as it stands, with its listen-only runs.
 - [x] **Android studio app `0.7.7` phone tests** (`android_test.mjs`, `player_phone_test.mjs`): **done** (the user,
       2026-12-02).
-- [ ] Release `android-v0.7.7` (not on GitHub yet; Windows `v0.6.10` is already out). **(Claude, with your OK)**
+- [x] Release `android-v0.7.7`: **released 2026-12-02** (the user's request).
 - [x] **Round 90, the mixed stream:** listened to on WordWave (the user: works nicely); the live test on Gansbaai 22 of 22 and the cost measured on both (2026-12-02, in the handover's Open issues, round 90).
 - [x] **Fix: songs with a tag after their last frame are never mixed**: **done in round 92** (2026-12-02, `0.9.27-dev` live on both stations; 15 WordWave and 45 Gansbaai songs fixed).
 - [x] Gansbaai: the player test's "embed crossfades into the next song" check: **the check was wrong** (a song before a jingle plays to its end by design, so the next joins it); fixed 2026-12-02.
